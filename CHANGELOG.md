@@ -1,5 +1,16 @@
 # Changelog
 
+## v26.12.1 — 2026-12-18
+
+### Radios
+
+- **Radtel RT-490 (New PCB) now has an official one-click download.** Radtel's download page lists a new-PCB package (channel-name editing); it is wired in as v1.0.7 with a pinned SHA-256 and the entry's bootloader keys are filled in from Radtel's instructions (hold P1 + OK while powering on until the green LED lights). Both are from Radtel's documentation only and not yet confirmed on hardware, so the radio stays marked untested. The notes keep the warning against V2.11A and old-PCB firmware, and state that how v1.0.7 relates to the v1.23a-v1.25a builds is unconfirmed. Translations updated in all seven catalogs (machine-translated, unreviewed).
+
+### Fixes
+
+- **Firmware version parsing handles three-part versions** such as `1.0.7`, extracts them from filenames without mistaking date stamps for versions, and sorts a letter suffix between patches (`1.0.7` < `1.0.7a` < `1.0.8`). `parse_version` now returns a 4-tuple.
+- **No misleading "older" / "newer available" messages across numbering schemes.** `compare_versions` returns `None` when a two-part version (`1.25a`) is compared with a three-part one (`1.0.7`), and the flash dialog and log treat that as "no statement". Ordering for all other radios is unchanged.
+
 ## v26.12.0 — 2026-12-18
 
 ### Radios

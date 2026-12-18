@@ -1,6 +1,6 @@
 {
   "_comment": "Remote firmware manifest. Update this file to publish new firmware URLs without requiring an app update. Community contributions welcome — submit a PR.",
-  "_updated": "2026-07-17",
+  "_updated": "2026-12-18",
   "manifest_version": 1,
   "radios": {
     "bf-f8hp-pro": {
@@ -34,10 +34,10 @@
       "release_notes": "V1.03: old PCB firmware. Bundle ships 4 hardware-variant files (GPS/NoGPS x HW V1.0/V2.0); variant selection is pending the generalize-hardware-variants change"
     },
     "rt-490-new": {
-      "firmware_version": "1.25a",
-      "firmware_url": null,
-      "firmware_sha256": null,
-      "release_notes": "V1.25a: new PCB, channel name editing"
+      "firmware_version": "1.0.7",
+      "firmware_url": "https://cdn.shopify.com/s/files/1/0564/8855/8800/files/rt-490gps_update_with_channel_name_edit_by_manual.rar",
+      "firmware_sha256": "1a86a1ce0ae64a5e52bc37d2ad3e5185b1ad20fd26d8c3fd548eebea10efff45",
+      "release_notes": "v1.0.7: Radtel's official new-PCB package (channel-name editing). For new-PCB units only, not for old PCBs. How v1.0.7 relates to the v1.23a-v1.25a builds is unconfirmed."
     }
   }
 }
