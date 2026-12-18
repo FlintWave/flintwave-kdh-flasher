@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   build-linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # 26.04 rpmbuild rejects the fpm spec; 24.04 also keeps an older glibc floor for the AppImage
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
