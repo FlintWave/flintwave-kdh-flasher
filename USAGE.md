@@ -151,6 +151,7 @@ Version information is parsed from firmware filenames (e.g., `BTECH_V0.53_260116
 | BTECH BF-F8HP Pro | SK1 (top) + SK2 (bottom) — not PTT. Volume to max. Hold cable firmly. |
 | Baofeng UV-25 Plus/Pro | SK2 + SK3 (two buttons below PTT) |
 | Radtel RT-470 / RT-490 | Check your radio's manual |
+| Talkpod A36plus | SK1 + SK2 while powering on, then click Flash Firmware within a few seconds |
 | Others | Check your radio's manual or `radios.json` |
 
 **Important:** The side keys are the small buttons above and below the large PTT button. Do not hold PTT itself.
@@ -258,7 +259,7 @@ Edit `radios.json` to add your radio:
 }
 ```
 
-Submit a PR to share your addition with the community.
+Submit a PR to share your addition with the community. See [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-radio) for the full checklist (translations, `tested` flag, tests).
 
 ## Updating Firmware URLs
 

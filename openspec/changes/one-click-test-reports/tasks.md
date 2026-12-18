@@ -109,6 +109,6 @@
 
 ## 8. Docs
 
-- [ ] 8.1 Add a `CHANGELOG.md` entry under an "Unreleased" or next-version
+- [x] 8.1 Add a `CHANGELOG.md` entry under an "Unreleased" or next-version
       section once implemented (not part of this proposal's scope to
       write the entry now, but flag it so release notes aren't skipped).

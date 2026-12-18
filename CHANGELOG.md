@@ -1,5 +1,18 @@
 # Changelog
 
+## v26.12.0 — 2026-12-18
+
+### Radios
+
+- **Talkpod A36plus added** — contributed by @LKHetzel (#47), who confirmed a successful flash of the A36Plus 5W/SE firmware V1.26 on Linux. Firmware is manual (browse for the `.kdhx` from Talkpod's firmware page); translated in all seven catalogs. The entry's notes warn that the A36plus MAX (8W) ships its own separate firmware and is not confirmed with this tool.
+- **Radtel RT-470 confirmed on real hardware** (#48, V2.13C on macOS) — now marked tested, so the untested-radio warning no longer appears for it.
+- **BTECH BF-F8HP Pro (NRFB) confirmed on real hardware** (#46, V0.53 on Linux; a CHIRP readback after the flash matched the pre-flash image) — now marked tested. Both BF-F8HP Pro hardware variants are confirmed.
+
+### Docs
+
+- **CONTRIBUTING.md now covers radio definitions and code changes**, not only translation review: a checklist for adding a radio (required fields, when `tested` may be `true`, hardware-variant warnings, the seven translation keys, the download-domain allowlist) and the conventions code PRs are expected to follow.
+- README supported-radio table and the USAGE bootloader quick reference updated for the above.
+
 ## v26.07.1 — 2026-07-17
 
 ### UX / UI
