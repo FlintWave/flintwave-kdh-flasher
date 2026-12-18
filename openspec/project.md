@@ -57,7 +57,9 @@ verifies them, and drives the serial flash protocol, with a multilingual UI
   `radio.<id>.variant_label` (helper `t_radio_field`). Member ids stay a
   compatibility surface — never rename or remove them.
 - Many `radios.json` entries are `tested: false` — community test reports
-  (GitHub issues) are how entries get confirmed.
+  (GitHub issues) are how entries get confirmed. Confirmed so far:
+  `bf-f8hp-pro` (#20, #41), `bf-f8hp-pro-nrfb` (#46), `rt-470` (#48),
+  `a36plus` (#47).
 - Non-English catalogs are machine-translated until a native speaker reviews
   them (`_meta.reviewed`, per-language `translation-review` issues,
   CONTRIBUTING.md → Translations). Safety-critical strings (bootloader keys,

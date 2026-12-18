@@ -11,7 +11,7 @@ Maintained by [FlintWave Radio Tools](https://github.com/FlintWave). Contact: fl
 
 ## Status
 
-**Tested** — successfully flashed BF-F8HP Pro (V0.53) on Linux. Community testing reports for other radios welcome — please open an issue.
+**Tested** — confirmed flashes on the BF-F8HP Pro (NRF and NRFB, V0.53), Radtel RT-470 (V2.13C), and Talkpod A36plus (V1.26) across Linux and macOS. Community testing reports for other radios welcome — please open an issue.
 
 ## Download
 
@@ -89,8 +89,9 @@ Or download and run `install.bat` for an automated setup.
 |-------|-------------|-------------------|--------|
 | BF-F8HP Pro | BTECH | Automatic | Yes |
 | UV-25 Plus / UV-25 Pro | Baofeng | Automatic | No |
-| RT-470 | Radtel | Automatic (live) | No |
+| RT-470 | Radtel | Automatic (live) | Yes |
 | RT-490 | Radtel | Automatic (live) | No |
+| A36plus (5W/SE) | Talkpod | Manual (browse) | Yes |
 | Other KDH Radio | Generic | Manual (browse) | — |
 
 The "Other KDH Radio" option works with any radio that uses the KDH bootloader — browse for a `.kdhx` file and flash it. Many radios from Abbree, Hamgeek, Socotran, JJCC, and other manufacturers use this bootloader.

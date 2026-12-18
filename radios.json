@@ -29,7 +29,7 @@
       "firmware_filename_pattern": "NRFB_ONLY_*.kdhx",
       "bootloader_keys": "SK1 + SK2 (top and bottom side buttons, not PTT). Volume to max. Press cable connector firmly into radio and hold pressure during entire flash.",
       "connector": "K1 Kenwood 2-pin",
-      "tested": false,
+      "tested": true,
       "notes": "The K1 connector may need firm pressure to maintain the data return contact on the 2.5mm ring. Keep steady pressure on the cable plug during the entire flash process."
     },
     {
@@ -55,7 +55,7 @@
       "firmware_filename_pattern": "*.kdhx",
       "bootloader_keys": "Unknown — check manual",
       "connector": "K1 Kenwood 2-pin",
-      "tested": false,
+      "tested": true,
       "notes": "Uses WLT2000 CPS. KDH bootloader with .kdhx firmware. This URL is for the NEW PCB (V2.13C, AM/FM modulation 18MHz-1000MHz, 8.33kHz air band). Old PCB (10W) uses different firmware — see radtels.com."
     },
     {
@@ -204,7 +204,7 @@
       "bootloader_keys": "Hold both side keys (SK1 + SK2) while powering on. Click Flash Firmware within a few seconds of powering on. The LCD screen will flicker rapidly while the upload is in progress.",
       "connector": "K1 Kenwood 2-pin",
       "tested": true,
-      "notes": "Talkpod A36plus radio using the KDH bootloader. Tested on real hardware, but community confirmation is appreciated for reliability."
+      "notes": "Talkpod A36plus radio using the KDH bootloader. Confirmed working with the A36Plus 5W/SE firmware (V1.26). The A36plus MAX (8W) has its own, separate firmware and is NOT confirmed with this tool — download the file that matches your exact model from the Talkpod firmware page and do not flash 5W/SE firmware to a MAX (or the reverse). More community test reports are welcome."
     },
     {
       "id": "generic",
