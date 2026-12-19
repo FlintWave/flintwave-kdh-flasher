@@ -102,6 +102,45 @@ jobs:
             *.deb
             *.rpm
 
+      # The Flatpak wraps this same binary (see packaging/flatpak/).
+      - name: Upload Linux binary for Flatpak
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-binary
+          path: dist/FlintWave-Flash
+          retention-days: 1
+
+  build-flatpak:
+    needs: [build-linux]
+    runs-on: ubuntu-24.04
+    # Official flatpak-github-actions image with flatpak-builder and the GNOME
+    # 50 runtime/SDK preinstalled. Privileged so bwrap can create its sandbox.
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-binary
+          path: dist
+
+      - name: Build Flatpak bundle
+        run: |
+          chmod +x dist/FlintWave-Flash
+          flatpak-builder --force-clean --disable-rofiles-fuse \
+            --install-deps-from=flathub --repo=flatpak-repo \
+            flatpak-build packaging/flatpak/io.github.flintwave.FlintWaveFlash.yml
+          flatpak build-bundle flatpak-repo FlintWave-Flash-x86_64.flatpak \
+            io.github.flintwave.FlintWaveFlash
+
+      - name: Upload Flatpak artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: flatpak-package
+          path: FlintWave-Flash-x86_64.flatpak
+
   build-windows:
     runs-on: windows-latest
     steps:
@@ -207,7 +246,7 @@ jobs:
             dist/
 
   release:
-    needs: [build-linux, build-windows, build-macos]
+    needs: [build-linux, build-flatpak, build-windows, build-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -215,7 +254,7 @@ jobs:
       - uses: actions/download-artifact@v8
 
       - name: List artifacts
-        run: find . -type f -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" -o -name "*.exe" -o -name "*.dmg" | sort
+        run: find . -type f -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" -o -name "*.flatpak" -o -name "*.exe" -o -name "*.dmg" | sort
 
       - name: Create or update GitHub Release
         env:
@@ -228,6 +267,7 @@ jobs:
             linux-packages/FlintWave-Flash-x86_64.AppImage \
             linux-packages/*.deb \
             linux-packages/*.rpm \
+            flatpak-package/FlintWave-Flash-x86_64.flatpak \
             windows-packages/FlintWave-Flash-Setup.exe \
             windows-packages/dist/FlintWave-Flash.exe \
             macos-packages/FlintWave-Flash.dmg \

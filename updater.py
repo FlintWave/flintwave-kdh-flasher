@@ -37,6 +37,11 @@ def is_git_install():
     return os.path.isdir(os.path.join(REPO_DIR, ".git"))
 
 
+def is_flatpak():
+    """Check if running inside a Flatpak sandbox (read-only /app, no self-update)."""
+    return bool(os.environ.get("FLATPAK_ID")) or os.path.exists("/.flatpak-info")
+
+
 def is_frozen():
     """Check if running as a PyInstaller bundle."""
     return getattr(sys, 'frozen', False)
@@ -204,7 +209,11 @@ def can_auto_install():
     Linux AppImage and Windows portable .exe can be replaced in-place.
     macOS .dmg requires the user to drag-install manually.
     Git installs use git pull instead.
+    Flatpak installs never self-update: the app lives on a read-only /app, so
+    the user is pointed at the releases page (or `flatpak update`) instead.
     """
+    if is_flatpak():
+        return False
     if is_git_install():
         return True
     if not is_frozen():
@@ -230,6 +239,9 @@ def install_update(downloaded_path):
     new binary next to the old one and swaps on restart. On git installs,
     does git pull. macOS .dmg is opened for the user to drag-install.
     """
+    if is_flatpak():
+        return False, "Flatpak installs cannot self-update. Download the latest .flatpak from the releases page."
+
     if is_git_install():
         return apply_update()
 
@@ -262,6 +274,8 @@ def apply_staged_update():
     directly, so we rename the current one aside, move the new one in, and
     spawn the replacement.
     """
+    if is_flatpak():
+        return
     exe = get_current_executable()
     if not exe:
         return

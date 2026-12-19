@@ -594,6 +594,51 @@ class TestUpdater(unittest.TestCase):
         self.assertTrue(os.path.isdir(updater.REPO_DIR))
 
 
+class TestUpdaterFlatpak(unittest.TestCase):
+    """Inside a Flatpak sandbox the updater must never try to replace the binary."""
+
+    def setUp(self):
+        import updater
+        self.updater = updater
+        self._env = os.environ.get("FLATPAK_ID")
+        self._frozen = getattr(sys, "frozen", None)
+
+    def tearDown(self):
+        if self._env is None:
+            os.environ.pop("FLATPAK_ID", None)
+        else:
+            os.environ["FLATPAK_ID"] = self._env
+        if self._frozen is None:
+            if hasattr(sys, "frozen"):
+                del sys.frozen
+        else:
+            sys.frozen = self._frozen
+
+    def test_detects_flatpak_via_env(self):
+        os.environ["FLATPAK_ID"] = "io.github.flintwave.FlintWaveFlash"
+        self.assertTrue(self.updater.is_flatpak())
+
+    def test_no_auto_install_in_flatpak(self):
+        os.environ["FLATPAK_ID"] = "io.github.flintwave.FlintWaveFlash"
+        sys.frozen = True  # would otherwise allow a Linux in-place swap
+        self.assertFalse(self.updater.can_auto_install())
+
+    def test_install_update_refused_in_flatpak(self):
+        os.environ["FLATPAK_ID"] = "io.github.flintwave.FlintWaveFlash"
+        sys.frozen = True
+        ok, msg = self.updater.install_update("/nonexistent")
+        self.assertFalse(ok)
+        self.assertIn("releases page", msg)
+
+    def test_apply_staged_update_noop_in_flatpak(self):
+        os.environ["FLATPAK_ID"] = "io.github.flintwave.FlintWaveFlash"
+        sys.frozen = True
+        self.assertIsNone(self.updater.apply_staged_update())
+
+    def test_releases_url_still_available(self):
+        self.assertTrue(self.updater.get_releases_url().startswith("https://github.com/"))
+
+
 class TestUpdaterAutoUpdate(unittest.TestCase):
     """Test auto-updater platform asset selection and install helpers."""
 

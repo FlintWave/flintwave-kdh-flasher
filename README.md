@@ -33,6 +33,17 @@ Download from [GitHub Releases](https://github.com/FlintWave/flintwave-kdh-flash
 | Linux | [FlintWave-Flash.AppImage](https://github.com/FlintWave/flintwave-kdh-flasher/releases/latest/download/FlintWave-Flash-x86_64.AppImage) | `chmod +x` and double-click |
 | Windows | [FlintWave-Flash.exe](https://github.com/FlintWave/flintwave-kdh-flasher/releases/latest/download/FlintWave-Flash.exe) | Double-click to run |
 
+### Flatpak (Bazzite, Silverblue, SteamOS and other distros)
+
+Download [FlintWave-Flash-x86_64.flatpak](https://github.com/FlintWave/flintwave-kdh-flasher/releases/latest/download/FlintWave-Flash-x86_64.flatpak) and install it:
+
+```
+flatpak install --user FlintWave-Flash-x86_64.flatpak
+flatpak run io.github.flintwave.FlintWaveFlash
+```
+
+The GNOME runtime is fetched from Flathub on first install. The app has access to serial devices (`--device=all`), but your user must still be allowed to open them: add yourself to the `dialout` group (Debian/Ubuntu) or `uucp` (Fedora/Arch/Bazzite), then log out and back in. The app does not self-update inside Flatpak; install the newer `.flatpak` from the releases page.
+
 ### Install from source
 
 #### Linux (one-liner)

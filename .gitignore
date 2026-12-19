@@ -18,3 +18,5 @@ test_gui_visual.py
 !screenshots/*.png
 *.resources
 .claude/
+.flatpak-work/
+*.flatpak

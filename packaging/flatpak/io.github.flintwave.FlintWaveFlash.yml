@@ -1,0 +1,61 @@
+# Flatpak manifest for FlintWave Flash.
+#
+# Approach A: wraps the PyInstaller one-file binary (dist/FlintWave-Flash,
+# built by `pyinstaller build.spec`) on the GNOME runtime, which provides GTK3
+# for wxPython. Run from the repo root after building the binary:
+#   flatpak-builder --force-clean --user --install-deps-from=flathub \
+#     --repo=.flatpak-work/repo .flatpak-work/build packaging/flatpak/io.github.flintwave.FlintWaveFlash.yml
+#   flatpak build-bundle .flatpak-work/repo FlintWave-Flash-x86_64.flatpak io.github.flintwave.FlintWaveFlash
+# See openspec/changes/flatpak-release/design.md.
+app-id: io.github.flintwave.FlintWaveFlash
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+command: FlintWave-Flash
+
+finish-args:
+  # GUI: wxGTK 3.2 forces the GDK X11 backend, so the app needs a real X11
+  # socket (XWayland on Wayland sessions). `fallback-x11` would withhold X11
+  # whenever Wayland is present and the app then fails to open a display.
+  - --share=ipc
+  - --socket=x11
+  # Firmware downloads, manifest refresh, translation fetch, update check.
+  - --share=network
+  # USB serial adapters (/dev/ttyUSB*, /dev/ttyACM*) are not covered by any
+  # narrower device flag; Flatpak has no "serial" permission.
+  - --device=all
+  # Settings, firmware cache and translations live in ~/.flintwave-flash;
+  # persist it inside ~/.var/app/<id>/ rather than granting home access.
+  - --persist=.flintwave-flash
+
+modules:
+  # unrar for .rar firmware packages (rarfile shells out to it). Redistribution
+  # of unmodified UnRAR is permitted by its license (installed below).
+  - name: unrar
+    buildsystem: simple
+    build-commands:
+      - make -f makefile -j$FLATPAK_BUILDER_N_JOBS CXXFLAGS="-O2 -std=c++11 -DRAR_SMP" LDFLAGS="-pthread"
+      - install -Dm755 unrar /app/bin/unrar
+      - install -Dm644 license.txt /app/share/licenses/unrar/license.txt
+    sources:
+      - type: archive
+        url: https://www.rarlab.com/rar/unrarsrc-7.3.3.tar.gz
+        sha256: d4221a218c58be33154e0aba4249b6f5eb022e9f72fa7ba3d61906f63be8c970
+        strip-components: 1
+
+  - name: flintwave-flash
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 FlintWave-Flash /app/bin/FlintWave-Flash
+      - install -Dm644 icon_128.png /app/share/icons/hicolor/128x128/apps/io.github.flintwave.FlintWaveFlash.png
+      - install -Dm644 io.github.flintwave.FlintWaveFlash.desktop /app/share/applications/io.github.flintwave.FlintWaveFlash.desktop
+      - install -Dm644 io.github.flintwave.FlintWaveFlash.metainfo.xml /app/share/metainfo/io.github.flintwave.FlintWaveFlash.metainfo.xml
+    sources:
+      - type: file
+        path: ../../dist/FlintWave-Flash
+      - type: file
+        path: ../../icon_128.png
+      - type: file
+        path: io.github.flintwave.FlintWaveFlash.desktop
+      - type: file
+        path: io.github.flintwave.FlintWaveFlash.metainfo.xml

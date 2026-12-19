@@ -22,6 +22,10 @@ After installing, search for "FlintWave" in your app launcher, Start Menu, or Ap
 | Linux | `.AppImage` | `chmod +x *.AppImage` and double-click |
 | Windows | `FlintWave-Flash.exe` | Double-click to run |
 
+### Flatpak
+
+Download `FlintWave-Flash-x86_64.flatpak` from the releases page, then run `flatpak install --user FlintWave-Flash-x86_64.flatpak` and start it with `flatpak run io.github.flintwave.FlintWaveFlash` (or from your app launcher). The runtime comes from Flathub. Serial ports are exposed to the sandbox, but your user must be in the `dialout` (Debian/Ubuntu) or `uucp` (Fedora/Arch/Bazzite) group; log out and in after adding yourself. Update by installing the newer `.flatpak`; the in-app updater only shows a link to the releases page inside Flatpak. Settings are stored under `~/.var/app/io.github.flintwave.FlintWaveFlash/`.
+
 ### Install from source
 
 #### Linux

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.flintwave.FlintWaveFlash</id>
+  <name>FlintWave Flash</name>
+  <summary>Firmware flasher for KDH bootloader handheld radios</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="io.github.flintwave">
+    <name>FlintWave Radio Tools</name>
+  </developer>
+  <description>
+    <p>FlintWave Flash is a guided, step-by-step firmware flasher for handheld radios that use the KDH bootloader, including Baofeng, BTECH, Radtel and Talkpod models. It finds your radio on a serial port, downloads manufacturer firmware with integrity checks, and flashes it.</p>
+    <p>Serial access to the radio's programming cable requires the sandbox device permission, and your user must be allowed to open serial ports (for example the dialout or uucp group).</p>
+  </description>
+  <launchable type="desktop-id">io.github.flintwave.FlintWaveFlash.desktop</launchable>
+  <url type="homepage">https://github.com/FlintWave/flintwave-kdh-flasher</url>
+  <url type="bugtracker">https://github.com/FlintWave/flintwave-kdh-flasher/issues</url>
+  <categories>
+    <category>Utility</category>
+    <category>HamRadio</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+  <provides>
+    <binary>FlintWave-Flash</binary>
+  </provides>
+  <releases>
+    <release version="26.12.1" date="2026-12-18" />
+  </releases>
+</component>
