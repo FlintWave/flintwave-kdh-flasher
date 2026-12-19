@@ -6,6 +6,10 @@
 
 - **Radtel RT-490 (New PCB) now has an official one-click download.** Radtel's download page lists a new-PCB package (channel-name editing); it is wired in as v1.0.7 with a pinned SHA-256 and the entry's bootloader keys are filled in from Radtel's instructions (hold P1 + OK while powering on until the green LED lights). Both are from Radtel's documentation only and not yet confirmed on hardware, so the radio stays marked untested. The notes keep the warning against V2.11A and old-PCB firmware, and state that how v1.0.7 relates to the v1.23a-v1.25a builds is unconfirmed. Translations updated in all seven catalogs (machine-translated, unreviewed).
 
+### Packaging
+
+- **Flatpak bundle added as a release target** (`FlintWave-Flash-x86_64.flatpak`, app ID `io.github.flintwave.FlintWaveFlash`) for immutable distros such as Bazzite and Silverblue. It wraps the same PyInstaller binary on the GNOME runtime, bundles `unrar`, and requests only X11, network, serial devices and a persisted `~/.flintwave-flash`. Inside Flatpak the in-app updater points to the releases page instead of replacing the binary, and the Usage Guide opens the web copy. Install: `flatpak install --user FlintWave-Flash-x86_64.flatpak`. Built and launched locally; not yet exercised on a CI tag run or with a real radio.
+
 ### Fixes
 
 - **Firmware version parsing handles three-part versions** such as `1.0.7`, extracts them from filenames without mistaking date stamps for versions, and sorts a letter suffix between patches (`1.0.7` < `1.0.7a` < `1.0.8`). `parse_version` now returns a 4-tuple.

@@ -1112,7 +1112,10 @@ class FlasherFrame(wx.Frame):
 
     def on_usage_guide(self, event):
         guide_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "USAGE.md")
-        if os.path.exists(guide_path):
+        # Inside a Flatpak the bundled guide lives in the sandbox's private
+        # /tmp, which the host browser cannot open; use the web copy instead.
+        in_flatpak = bool(os.environ.get("FLATPAK_ID")) or os.path.exists("/.flatpak-info")
+        if os.path.exists(guide_path) and not in_flatpak:
             # Path.as_uri() produces a valid file:// URI on every platform
             # (Windows needs file:///C:/… with forward slashes; naive string
             # concatenation yields file://C:\… which won't open).

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=FlintWave Flash
+GenericName=Radio Firmware Flasher
+Comment=Flash firmware to KDH bootloader radios
+Exec=FlintWave-Flash
+Icon=io.github.flintwave.FlintWaveFlash
+Terminal=false
+Categories=Utility;HamRadio;
+Keywords=Hamradio;Firmware;Flasher;Baofeng;BTECH;Radio;
+StartupWMClass=FlintWave-Flash
