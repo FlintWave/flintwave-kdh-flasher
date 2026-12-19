@@ -157,7 +157,7 @@ class FlashController:
                     same_dlg.Destroy()
                     return
                 same_dlg.Destroy()
-            elif last and last.get("version") and fv.compare_versions(file_version, last["version"]) < 0:
+            elif last and last.get("version") and fv.compare_versions(file_version, last["version"]) == -1:
                 older_dlg = wx.MessageDialog(frame,
                     t("dialog.older_version_body").format(
                         file_version=file_version, last_version=last['version']),
@@ -392,10 +392,11 @@ class FlashController:
                 # Compare against latest known
                 _, latest_ver = frame._get_firmware_url_and_version(radio)
                 if latest_ver and file_version:
+                    # None = different numbering schemes: say nothing
                     cmp = fv.compare_versions(file_version, latest_ver)
                     if cmp == 0:
                         self.log_msg(t("log.fw_is_latest").format(version=file_version))
-                    elif cmp < 0:
+                    elif cmp == -1:
                         self.log_msg(t("log.fw_newer_available").format(
                             latest=latest_ver, current=file_version))
 

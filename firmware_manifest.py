@@ -139,7 +139,7 @@ def get_radio_firmware_info(radio_id, manifest=None):
             from firmware_version import compare_versions
             scraped_ver = scraped.get("firmware_version", "")
             manifest_ver = manifest_info.get("firmware_version", "")
-            if scraped_ver and manifest_ver and compare_versions(scraped_ver, manifest_ver) > 0:
+            if scraped_ver and manifest_ver and compare_versions(scraped_ver, manifest_ver) == 1:
                 return scraped
 
     return manifest_info
@@ -210,7 +210,7 @@ def _scrape_radtel_firmware(radio_id):
         from firmware_version import parse_version, extract_version_from_filename
         best_url = None
         best_ver = None
-        best_parsed = (0, 0, 0)
+        best_parsed = (0, 0, 0, 0)
         for url in set(urls):
             filename = url.rsplit("/", 1)[-1]
             ver = extract_version_from_filename(filename)
@@ -221,7 +221,7 @@ def _scrape_radtel_firmware(radio_id):
                     best_ver = ver
                     best_url = url
 
-        if not best_url or best_parsed == (0, 0, 0):
+        if not best_url or best_parsed == (0, 0, 0, 0):
             return None
 
         return {

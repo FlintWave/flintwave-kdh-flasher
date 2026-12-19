@@ -83,10 +83,10 @@
       "firmware_url": null,
       "firmware_page": "https://www.radtels.com/pages/software-download",
       "firmware_filename_pattern": "*.kdhx",
-      "bootloader_keys": "Unknown — check manual",
+      "bootloader_keys": "Hold P1 + OK while powering on until the green LED lights (from Radtel's instructions; not yet confirmed on hardware).",
       "connector": "K1 Kenwood 2-pin",
       "tested": false,
-      "notes": "Radtel RT-490 with the NEW PCB. Only use firmware v1.23a/v1.24a/v1.25a — do NOT use V2.11A or old-PCB firmware, it will brick the radio. Same JJCC JC-8629 platform. Download firmware from radtels.com or browse for a .kdhx file."
+      "notes": "Radtel RT-490 with the NEW PCB. Do NOT use V2.11A or old-PCB firmware — it will brick the radio. Radtel's official new-PCB package (v1.0.7, with channel-name editing) can be downloaded here; builds v1.23a/v1.24a/v1.25a are also reported to work on the new PCB. How these version numbers relate to each other is not confirmed. Same JJCC JC-8629 platform. You can also browse for a .kdhx file."
     },
     {
       "id": "socotran-jc8629",

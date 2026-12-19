@@ -1011,26 +1011,26 @@ class TestFirmwareVersion(unittest.TestCase):
 
     def test_parse_simple_version(self):
         import firmware_version as fv
-        self.assertEqual(fv.parse_version("0.53"), (0, 53, 0))
+        self.assertEqual(fv.parse_version("0.53"), (0, 53, 0, 0))
 
     def test_parse_version_with_prefix(self):
         import firmware_version as fv
-        self.assertEqual(fv.parse_version("V0.53"), (0, 53, 0))
-        self.assertEqual(fv.parse_version("v0.53"), (0, 53, 0))
+        self.assertEqual(fv.parse_version("V0.53"), (0, 53, 0, 0))
+        self.assertEqual(fv.parse_version("v0.53"), (0, 53, 0, 0))
 
     def test_parse_version_with_alpha(self):
         import firmware_version as fv
-        self.assertEqual(fv.parse_version("1.27a"), (1, 27, 1))
+        self.assertEqual(fv.parse_version("1.27a"), (1, 27, 0, 1))
 
     def test_parse_version_uppercase_alpha(self):
         import firmware_version as fv
-        self.assertEqual(fv.parse_version("V2.13A"), (2, 13, 1))
+        self.assertEqual(fv.parse_version("V2.13A"), (2, 13, 0, 1))
 
     def test_parse_none_returns_zero(self):
         import firmware_version as fv
-        self.assertEqual(fv.parse_version(None), (0, 0, 0))
-        self.assertEqual(fv.parse_version(""), (0, 0, 0))
-        self.assertEqual(fv.parse_version("garbage"), (0, 0, 0))
+        self.assertEqual(fv.parse_version(None), (0, 0, 0, 0))
+        self.assertEqual(fv.parse_version(""), (0, 0, 0, 0))
+        self.assertEqual(fv.parse_version("garbage"), (0, 0, 0, 0))
 
     def test_compare_equal(self):
         import firmware_version as fv
@@ -1076,6 +1076,56 @@ class TestFirmwareVersion(unittest.TestCase):
         import firmware_version as fv
         self.assertIsNone(fv.extract_version_from_filename("random.kdhx"))
         self.assertIsNone(fv.extract_version_from_filename(None))
+
+    # --- three-part versions / cross-scheme handling (RT-490 new PCB) ---
+
+    def test_parse_three_part_version(self):
+        import firmware_version as fv
+        self.assertEqual(fv.parse_version("1.0.7"), (1, 0, 7, 0))
+        self.assertEqual(fv.parse_version("v1.0.7"), (1, 0, 7, 0))
+        self.assertEqual(fv.parse_version("1.0.7a"), (1, 0, 7, 1))
+
+    def test_letter_suffix_does_not_collide_with_next_patch(self):
+        import firmware_version as fv
+        self.assertEqual(fv.compare_versions("1.0.7a", "1.0.7"), 1)
+        self.assertEqual(fv.compare_versions("1.0.8", "1.0.7a"), 1)
+        self.assertTrue(fv.parse_version("1.0.7") < fv.parse_version("1.0.7a")
+                        < fv.parse_version("1.0.8"))
+
+    def test_extract_three_part_ignores_date(self):
+        import firmware_version as fv
+        self.assertEqual(
+            fv.extract_version_from_filename("rt-490gps_AT_20230616_2_v1.0.7.kdhx"),
+            "1.0.7")
+
+    def test_cross_scheme_comparison_is_not_ordered(self):
+        """1.25a (two-part) vs 1.0.7 (three-part) have no known order."""
+        import firmware_version as fv
+        self.assertIsNone(fv.compare_versions("1.0.7", "1.25a"))
+        self.assertIsNone(fv.compare_versions("1.25a", "1.0.7"))
+        self.assertFalse(fv.is_newer("1.0.7", "1.25a"))
+        self.assertFalse(fv.is_newer("1.25a", "1.0.7"))
+
+    def test_existing_radio_versions_unchanged(self):
+        """Regression: two-part versions order exactly as before."""
+        import firmware_version as fv
+        order = ["0.20", "0.53", "1.03", "1.25a", "2.13A", "V2.13C"]
+        for lo, hi in zip(order, order[1:]):
+            self.assertEqual(fv.compare_versions(lo, hi), -1, (lo, hi))
+            self.assertEqual(fv.compare_versions(hi, lo), 1, (lo, hi))
+        self.assertEqual(fv.compare_versions("V2.13A", "2.13a"), 0)
+        self.assertEqual(fv.compare_versions("1.25a", "1.24a"), 1)
+        # unparseable still sorts oldest, never None
+        self.assertEqual(fv.compare_versions("garbage", "0.53"), -1)
+        self.assertEqual(fv.compare_versions(None, None), 0)
+
+    def test_gui_flash_guards_cross_scheme_none(self):
+        """gui_flash must compare with ==-1 so None never warns 'older'."""
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "gui_flash.py"), encoding="utf-8").read()
+        self.assertNotIn("compare_versions(file_version, last[\"version\"]) < 0", src)
+        self.assertNotIn("cmp < 0", src)
+
 
 
 class TestFirmwareManifest(unittest.TestCase):
@@ -1240,6 +1290,78 @@ class TestManifestSchema(unittest.TestCase):
         for rid in fake_manifest:
             info = fm_mod.get_radio_firmware_info(rid, fake_manifest)
             self.assertEqual(info["firmware_version"], "9.9")
+
+    def test_rt490_new_entry_pinned_and_conservative(self):
+        import json as _json
+        entry = self.manifest["radios"]["rt-490-new"]
+        self.assertEqual(entry["firmware_version"], "1.0.7")
+        self.assertEqual(
+            entry["firmware_sha256"],
+            "1a86a1ce0ae64a5e52bc37d2ad3e5185b1ad20fd26d8c3fd548eebea10efff45")
+        self.assertTrue(entry["firmware_url"].endswith(
+            "rt-490gps_update_with_channel_name_edit_by_manual.rar"))
+        import firmware_download as dl
+        self.assertTrue(dl.validate_url(entry["firmware_url"]))
+        notes = entry["release_notes"].lower()
+        self.assertIn("unconfirmed", notes)
+        self.assertIn("new-pcb", notes)
+        self.assertNotIn("only use", notes)
+        self.assertNotIn("latest", notes)
+        radio = dl.get_radio_by_id("rt-490-new")
+        self.assertFalse(radio["tested"])
+        self.assertIn("P1", radio["bootloader_keys"])
+        self.assertIn("green LED", radio["bootloader_keys"])
+        self.assertIn("V2.11A", radio["notes"])
+        self.assertIn("brick", radio["notes"])
+        self.assertNotIn("Only use", radio["notes"])
+
+    def test_rt490_new_translations_follow_english(self):
+        import json as _json
+        base = os.path.dirname(os.path.abspath(__file__))
+        for lang in ("ar", "de", "es", "fr", "it", "ru", "zh-CN"):
+            with open(os.path.join(base, "translations", lang + ".json"),
+                      encoding="utf-8") as f:
+                cat = _json.load(f)
+            keys = cat["radio.rt-490-new.bootloader_keys"]
+            notes = cat["radio.rt-490-new.notes"]
+            self.assertIn("P1", keys, lang)
+            self.assertNotIn("v1.23a/v1.24a/v1.25a", notes.split("1.0.7")[0], lang)
+            self.assertIn("1.0.7", notes, lang)
+            self.assertIn("V2.11A", notes, lang)
+
+    def test_old_pcb_scraper_ignores_new_pcb_package(self):
+        """The rt-490 scraper regex matches the new-PCB .rar URL, but its
+        filename has no version, so the scraper must not select it."""
+        import firmware_manifest as fm_mod
+        url = ("https://cdn.shopify.com/s/files/1/0564/8855/8800/files/"
+               "rt-490gps_update_with_channel_name_edit_by_manual.rar")
+        old = ("https://cdn.shopify.com/s/files/1/0564/8855/8800/files/"
+               "Firmware_Version_1.03.zip")
+        html = '<a href="%s">new</a><a href="%s">old</a>' % (url, old)
+        orig = fm_mod._fetch_radtel_page
+        fm_mod._fetch_radtel_page = lambda: html
+        try:
+            got = fm_mod._scrape_radtel_firmware("rt-490")
+        finally:
+            fm_mod._fetch_radtel_page = orig
+        self.assertEqual(got["firmware_url"], old)
+
+    def test_rt490_new_bundle_selects_single_kdhx(self):
+        """The real bundle layout: one .kdhx next to an .exe and a .png."""
+        import firmware_download as dl
+        tmp = tempfile.mkdtemp()
+        zp = os.path.join(tmp, "b.zip")
+        import zipfile
+        d = "rt-490gps update with channel name edit by manual/"
+        with zipfile.ZipFile(zp, "w") as z:
+            z.writestr(d + "rt-490gps_AT_20230616_2_v1.0.7.kdhx", b"x")
+            z.writestr(d + "Radtel RT-490 Bootloader Pro.exe", b"x")
+            z.writestr(d + "read ME.png", b"x")
+        radio = dl.get_radio_by_id("rt-490-new")
+        found = dl.extract_kdhx(zp, radio["firmware_filename_pattern"])
+        chosen = dl.select_firmware_file(found, radio["firmware_filename_pattern"])
+        self.assertEqual(os.path.basename(chosen),
+                         "rt-490gps_AT_20230616_2_v1.0.7.kdhx")
 
     def test_manifest_covers_radios_with_firmware(self):
         """Every radio with a firmware_url in radios.json should be in the manifest."""
