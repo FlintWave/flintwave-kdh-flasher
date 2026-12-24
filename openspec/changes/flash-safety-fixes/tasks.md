@@ -5,7 +5,7 @@
 - [x] 1. Stale firmware file: clear on radio change, file/radio match check with override
 - [x] 2. Immutable FlashJob passed to workers
 - [x] 3. Veto close while flashing
-- [ ] 4. Updater: busy check, mkstemp, SHA256SUMS verification, git consent, workflow
+- [x] 4. Updater: busy check, mkstemp, SHA256SUMS verification, git consent, workflow
 - [ ] 5. Radtel scrape: notice only, background, cached failures
 - [ ] 6. Shared serial-port guard; poll signature fix
 - [ ] 7. KDH corrupted reply retried

@@ -178,6 +178,68 @@ def get_platform_asset_url(release_data):
     return asset["name"], asset["browser_download_url"], asset.get("size", 0)
 
 
+# Checksum file the release workflow publishes next to the binaries. One
+# "<sha256>  <asset name>" line per asset (sha256sum format). Releases older
+# than 26.12.4 have none, and the updater then refuses to self-install.
+SHA256SUMS_NAME = "SHA256SUMS"
+
+
+def parse_sha256sums(text):
+    """Parse sha256sum output into {asset_name: lowercase hex digest}."""
+    sums = {}
+    for line in (text or "").splitlines():
+        parts = line.strip().split()
+        if len(parts) != 2:
+            continue
+        digest, name = parts
+        name = name.lstrip("*")          # binary-mode marker
+        if re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            sums[os.path.basename(name)] = digest.lower()
+    return sums
+
+
+def _fetch_text(url):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "flintwave-kdh-flasher-updater",
+        "Accept": "application/octet-stream",
+    })
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read(1024 * 1024).decode("utf-8", "replace")
+
+
+def fetch_expected_sha256(release_data, asset_name, fetch=_fetch_text):
+    """SHA-256 for ``asset_name`` from the same release's SHA256SUMS asset.
+
+    Returns the hex digest, or None when the release has no SHA256SUMS, it
+    cannot be fetched, or it does not list the asset. None means "do not
+    install".
+    """
+    try:
+        assets = {a["name"]: a for a in (release_data or {}).get("assets", [])}
+        sums_asset = assets.get(SHA256SUMS_NAME)
+        if not sums_asset:
+            return None
+        return parse_sha256sums(fetch(sums_asset["browser_download_url"])).get(
+            asset_name)
+    except Exception:
+        return None
+
+
+def verify_sha256(path, expected):
+    """True only if the file's SHA-256 equals ``expected`` (hex)."""
+    import hashlib
+    if not expected:
+        return False
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+    except OSError:
+        return False
+    return h.hexdigest() == expected.lower()
+
+
 def download_update(url, dest_path, progress_callback=None):
     """Download an update asset to dest_path.
 

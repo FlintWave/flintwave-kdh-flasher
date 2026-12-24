@@ -117,16 +117,10 @@ class DownloadController:
 
             self._update_remote_version = remote_info
 
-            # For git installs, try a quick git pull
+            # Git installs: ask before pulling new code and restarting (No is
+            # the default); a declined or failed pull just shows the link.
             if updater.is_git_install():
-                wx.CallAfter(self._show_update_checking)
-                success, msg = updater.apply_update()
-                if success and not self._user_has_started_work():
-                    wx.CallAfter(self._do_restart)
-                elif success:
-                    wx.CallAfter(self._show_restart_button)
-                else:
-                    wx.CallAfter(self.notify_update, local_info, remote_info)
+                wx.CallAfter(self._ask_git_update, local_info, remote_info)
                 return
 
             # Packaged builds: fetch release info and download the asset
@@ -147,8 +141,18 @@ class DownloadController:
             wx.CallAfter(self._show_update_progress, 0,
                          t("statusbar.update_downloading"))
 
-            dest = os.path.join(tempfile.gettempdir(),
-                                "flintwave-flash-update-" + asset_name)
+            expected = updater.fetch_expected_sha256(release, asset_name)
+            if not expected:
+                # No SHA256SUMS (release older than 26.12.4) or asset not
+                # listed: never install an unverified binary.
+                wx.CallAfter(self.notify_update, local_info, remote_info)
+                return
+
+            # Unpredictable name, created 0600 by mkstemp (no /tmp symlink or
+            # pre-planted file race).
+            fd, dest = tempfile.mkstemp(prefix="flintwave-flash-update-",
+                                        suffix="-" + asset_name)
+            os.close(fd)
             try:
                 def on_progress(downloaded, total):
                     if self._update_download_cancelled:
@@ -162,6 +166,12 @@ class DownloadController:
                 updater.download_update(asset_url, dest,
                                         progress_callback=on_progress)
             except Exception:
+                self._discard(dest)
+                wx.CallAfter(self.notify_update, local_info, remote_info)
+                return
+
+            if not updater.verify_sha256(dest, expected):
+                self._discard(dest)
                 wx.CallAfter(self.notify_update, local_info, remote_info)
                 return
 
@@ -181,6 +191,44 @@ class DownloadController:
         except Exception:
             # Background thread — never crash the app for an update failure
             pass
+
+    @staticmethod
+    def _discard(path):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+    def _ask_git_update(self, local_info, remote_info):
+        """GUI thread: Yes/No (No default) before git pull + restart."""
+        frame = self.frame
+        if frame._closing:
+            return
+        dlg = wx.MessageDialog(
+            frame, t("safety.git_update_body").format(
+                local=local_info, remote=remote_info),
+            t("safety.git_update_title"),
+            wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION)
+        ok = dlg.ShowModal() == wx.ID_YES
+        dlg.Destroy()
+        if not ok:
+            self.notify_update(local_info, remote_info)
+            return
+        self._show_update_checking()
+        threading.Thread(target=self._git_update_thread,
+                         args=(local_info, remote_info), daemon=True).start()
+
+    def _git_update_thread(self, local_info, remote_info):
+        try:
+            success, _msg = updater.apply_update()
+        except Exception:
+            success = False
+        if success and not self._user_has_started_work():
+            wx.CallAfter(self._do_restart)
+        elif success:
+            wx.CallAfter(self._show_restart_button)
+        else:
+            wx.CallAfter(self.notify_update, local_info, remote_info)
 
     def _user_has_started_work(self):
         """True if the user has interacted with any workflow step."""
@@ -258,6 +306,11 @@ class DownloadController:
         """Install the staged update and restart the app."""
         frame = self.frame
         if frame._closing:
+            return
+        if frame._busy:
+            # Never restart under a running flash/download: defer to the
+            # "Restart to Update" button, which itself refuses while busy.
+            self._show_restart_button()
             return
         try:
             frame.status_bar_panel.update_progress.Hide()

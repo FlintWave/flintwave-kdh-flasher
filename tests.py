@@ -4096,5 +4096,187 @@ class TestCloseDuringFlash(unittest.TestCase):
             gui_main.wx.MessageBox = saved
 
 
+class TestUpdateVerification(unittest.TestCase):
+    """Fix 4: updates are SHA-256 verified, never restart under work, and git
+    installs ask first."""
+
+    def setUp(self):
+        import updater
+        self.up = updater
+        self._orig_fetch_expected = updater.fetch_expected_sha256
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _release(self, with_sums=True):
+        assets = [{"name": "FlintWave-Flash-x86_64.AppImage",
+                   "browser_download_url": "https://x/app", "size": 3}]
+        if with_sums:
+            assets.append({"name": "SHA256SUMS",
+                           "browser_download_url": "https://x/sums"})
+        return {"assets": assets}
+
+    def test_asset_names_unchanged(self):
+        self.assertEqual(self.up.ASSET_PATTERNS, {
+            "linux_appimage": "FlintWave-Flash-x86_64.AppImage",
+            "windows_exe": "FlintWave-Flash.exe",
+            "windows_setup": "FlintWave-Flash-Setup.exe",
+            "macos_dmg": "FlintWave-Flash.dmg"})
+
+    def test_parse_and_lookup(self):
+        import hashlib
+        d = hashlib.sha256(b"abc").hexdigest()
+        text = "%s  FlintWave-Flash-x86_64.AppImage\n%s *FlintWave-Flash.exe\njunk\n" % (d, d.upper())
+        sums = self.up.parse_sha256sums(text)
+        self.assertEqual(sums["FlintWave-Flash.exe"], d)
+        got = self.up.fetch_expected_sha256(
+            self._release(), "FlintWave-Flash-x86_64.AppImage",
+            fetch=lambda url: text)
+        self.assertEqual(got, d)
+
+    def test_missing_sums_means_no_install(self):
+        self.assertIsNone(self.up.fetch_expected_sha256(
+            self._release(False), "FlintWave-Flash-x86_64.AppImage",
+            fetch=lambda url: ""))
+        self.assertIsNone(self.up.fetch_expected_sha256(
+            self._release(), "FlintWave-Flash-x86_64.AppImage",
+            fetch=lambda url: "nothing useful"))
+
+    def test_verify_sha256(self):
+        import hashlib
+        p = os.path.join(self.tmp, "f")
+        with open(p, "wb") as f:
+            f.write(b"abc")
+        self.assertTrue(self.up.verify_sha256(p, hashlib.sha256(b"abc").hexdigest()))
+        self.assertFalse(self.up.verify_sha256(p, hashlib.sha256(b"abd").hexdigest()))
+        self.assertFalse(self.up.verify_sha256(p, None))
+
+    def _controller(self, busy=False):
+        import gui_download
+        f = types.SimpleNamespace(_closing=False, _busy=busy)
+        f.file_path = types.SimpleNamespace(GetValue=lambda: "")
+        ctrl = gui_download.DownloadController(f)
+        ctrl.calls = []
+        ctrl.notify_update = lambda *a: ctrl.calls.append("notify")
+        ctrl._show_restart_button = lambda: ctrl.calls.append("button")
+        ctrl._show_update_progress = lambda *a: None
+        ctrl._do_restart_real = ctrl._do_restart
+        return gui_download, ctrl
+
+    def _patch(self, mod, **kw):
+        saved = {k: getattr(mod, k) for k in kw}
+        for k, v in kw.items():
+            setattr(mod, k, v)
+        self.addCleanup(lambda: [setattr(mod, k, v) for k, v in saved.items()])
+
+    def test_restart_deferred_while_busy(self):
+        gd, ctrl = self._controller(busy=True)
+        restarted = []
+        self._patch(self.up, apply_staged_update=lambda: restarted.append(1),
+                    restart_app=lambda: restarted.append(1))
+        ctrl._do_restart()
+        self.assertEqual(restarted, [])
+        self.assertEqual(ctrl.calls, ["button"])
+
+    def _run_check(self, sums_text, payload=b"abc"):
+        gd, ctrl = self._controller()
+        installed = []
+        fake_wx = types.SimpleNamespace(CallAfter=lambda fn, *a, **k: fn(*a, **k))
+        self._patch(gd, wx=fake_wx)
+
+        def fake_download(url, dest, progress_callback=None):
+            with open(dest, "wb") as f:
+                f.write(payload)
+            ctrl.dest = dest
+        self._patch(self.up,
+                    check_for_update=lambda: (True, "1", "2"),
+                    is_git_install=lambda: False,
+                    get_latest_release_full=lambda: self._release(sums_text is not None),
+                    get_platform_asset_url=lambda r: (
+                        "FlintWave-Flash-x86_64.AppImage", "https://x/app", 3),
+                    can_auto_install=lambda: True,
+                    _fetch_text=lambda url: sums_text or "",
+                    download_update=fake_download,
+                    install_update=lambda p: (installed.append(p), (True, p))[1])
+        # fetch_expected_sha256 binds _fetch_text as a default: route through it
+        orig = self._orig_fetch_expected
+        self._patch(self.up, fetch_expected_sha256=lambda r, n: orig(
+            r, n, fetch=lambda url: sums_text or ""))
+        ctrl._do_restart = lambda: ctrl.calls.append("restart")
+        import time as _t
+        saved_sleep = _t.sleep
+        _t.sleep = lambda s: None
+        try:
+            ctrl.check_update()
+        finally:
+            _t.sleep = saved_sleep
+        return ctrl, installed
+
+    def test_check_update_installs_only_verified(self):
+        import hashlib
+        good = hashlib.sha256(b"abc").hexdigest() + "  FlintWave-Flash-x86_64.AppImage\n"
+        ctrl, installed = self._run_check(good)
+        self.assertEqual(len(installed), 1)
+        # mkstemp name: random part between the fixed prefix and suffix.
+        name = os.path.basename(installed[0])
+        self.assertNotEqual(name, "flintwave-flash-update-FlintWave-Flash-x86_64.AppImage")
+        os.unlink(installed[0])
+        self.assertIn("restart", ctrl.calls)
+
+    def test_check_update_mismatch_or_missing_shows_link(self):
+        import hashlib
+        bad = hashlib.sha256(b"other").hexdigest() + "  FlintWave-Flash-x86_64.AppImage\n"
+        ctrl, installed = self._run_check(bad)
+        self.assertEqual(installed, [])
+        self.assertEqual(ctrl.calls, ["notify"])
+        self.assertFalse(os.path.exists(ctrl.dest))     # discarded
+        ctrl, installed = self._run_check(None)
+        self.assertEqual(installed, [])
+        self.assertEqual(ctrl.calls, ["notify"])
+
+    def test_git_install_asks_first(self):
+        gd, ctrl = self._controller()
+        pulled = []
+        self._patch(self.up, apply_update=lambda: (pulled.append(1), (True, ""))[1])
+
+        class Dlg:
+            answer = None
+            def __init__(self, *a, **k):
+                Dlg.style = a[3] if len(a) > 3 else k.get("style")
+            def ShowModal(self):
+                return Dlg.answer
+            def Destroy(self):
+                pass
+        fake_wx = types.SimpleNamespace(
+            CallAfter=lambda fn, *a, **k: fn(*a, **k), MessageDialog=Dlg,
+            YES_NO=1, NO_DEFAULT=2, ICON_QUESTION=4, ID_YES=5, ID_NO=6)
+        self._patch(gd, wx=fake_wx)
+        self._patch(gd.threading, Thread=lambda target, args, daemon: types.SimpleNamespace(
+            start=lambda: target(*args)))
+        ctrl._show_update_checking = lambda: None
+        ctrl._do_restart = lambda: ctrl.calls.append("restart")
+        Dlg.answer = 6
+        ctrl._ask_git_update("a", "b")
+        self.assertEqual(pulled, [])
+        self.assertEqual(ctrl.calls, ["notify"])
+        self.assertTrue(Dlg.style & fake_wx.NO_DEFAULT)
+        Dlg.answer = 5
+        ctrl._ask_git_update("a", "b")
+        self.assertEqual(pulled, [1])
+        self.assertEqual(ctrl.calls[-1], "restart")
+
+    def test_release_workflow_publishes_sha256sums(self):
+        base = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(base, ".github", "workflows",
+                               "build-release.yml")) as f:
+            wf = f.read()
+        self.assertIn("sha256sum", wf)
+        self.assertIn("ASSETS+=(SHA256SUMS)", wf)
+        for name in self.up.ASSET_PATTERNS.values():
+            self.assertIn(name, wf)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

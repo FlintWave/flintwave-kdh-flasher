@@ -289,5 +289,7 @@
   "safety.button_flash_this_file": "Flash this file anyway",
   "safety.log_file_cleared": "Firmware file {file} was cleared because the selected radio changed. Download or choose the firmware for the new radio.",
   "safety.close_while_flashing_title": "Flash in progress",
-  "safety.close_while_flashing_body": "A flash is still writing to the radio. Closing now stops it part way and can leave the radio unable to start.\n\nWait until the Log says the flash is complete or has failed, then close the app."
+  "safety.close_while_flashing_body": "A flash is still writing to the radio. Closing now stops it part way and can leave the radio unable to start.\n\nWait until the Log says the flash is complete or has failed, then close the app.",
+  "safety.git_update_title": "Update available",
+  "safety.git_update_body": "A newer version of the app is available ({local} → {remote}). Update now? The app will run git pull and then restart.\n\nChoose No to keep this version; the update link stays in the status bar."
 }
