@@ -4,7 +4,7 @@
     "language_label": "中文",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 75
+    "machine_translations_added": 89
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "在任何操作系统上为 BTECH、Baofeng、Radtel\n等使用 KDH bootloader 的电台刷写 .kdhx 固件。",
@@ -308,5 +308,19 @@
   "log.version_read_result": "{radio} 的已安装版本：{version}（从对讲机读取，未确认）",
   "log.version_read_none": "无法读取版本。如果对讲机显示 PROGRAM 界面，请关机后重新开机。",
   "log.version_saved": "已记住 {version} 为 {radio} 的已安装版本。",
-  "log.version_entry_invalid": "已忽略“{version}”：不是 0.53 或 2.13A 这样的版本号。"
+  "log.version_entry_invalid": "已忽略“{version}”：不是 0.53 或 2.13A 这样的版本号。",
+  "dialog.about.auto_update": "自动更新（每天检查一次）",
+  "dialog.about.check_now": "立即检查更新",
+  "dialog.about.update_checking": "正在检查更新…",
+  "dialog.about.update_current": "您使用的是最新版本。",
+  "dialog.about.update_ready": "版本 {version} 已准备就绪。点击状态栏中的“重启以更新”进行安装。",
+  "dialog.about.update_link": "版本 {version} 可用，但无法在此系统上自动安装。请使用状态栏中的“有可用更新”链接。",
+  "dialog.about.update_failed": "无法检查更新。请稍后再试。",
+  "dialog.about.update_busy": "更新检查已在进行中。",
+  "statusbar.update_checking": "正在检查更新…",
+  "statusbar.update_downloading": "正在下载更新…",
+  "statusbar.update_downloading_pct": "正在更新… {pct}%",
+  "statusbar.restart_to_update": "重启以更新",
+  "statusbar.restart_tooltip": "版本 {version} 已可安装。点击立即重启。",
+  "statusbar.update_busy_warning": "有操作正在进行。更新将在您重启应用时安装。"
 }

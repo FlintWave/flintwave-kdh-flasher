@@ -99,10 +99,10 @@ def show_about_dialog(frame):
     """Show the About dialog with version, links, and license."""
     VERSION = "26.12.3"
 
-    dlg = wx.Dialog(frame, title=t("dialog.about.title"), size=(420, 440),
+    dlg = wx.Dialog(frame, title=t("dialog.about.title"), size=(440, 560),
                     style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-    dlg.SetMinSize((420, 440))
-    dlg.SetMaxSize((420, 560))
+    dlg.SetMinSize((440, 560))
+    dlg.SetMaxSize((440, 700))
     _apply_direction(dlg)
 
     notebook = wx.Notebook(dlg)
@@ -149,6 +149,41 @@ def show_about_dialog(frame):
         label=t("dialog.about.license_link"),
         url="https://www.gnu.org/licenses/gpl-3.0.html")
     about_sizer.Add(license_link, 0, wx.ALIGN_CENTER)
+    about_sizer.AddSpacer(15)
+
+    # Updates: the off switch for automatic updates and a manual check.
+    import updater
+    auto_cb = wx.CheckBox(about_panel, label=t("dialog.about.auto_update"))
+    auto_cb.SetValue(updater.auto_update_enabled())
+    auto_cb.Bind(wx.EVT_CHECKBOX,
+                 lambda e: updater.set_auto_update(auto_cb.GetValue()))
+    about_sizer.Add(auto_cb, 0, wx.ALIGN_CENTER)
+    about_sizer.AddSpacer(6)
+    check_btn = wx.Button(about_panel, label=t("dialog.about.check_now"))
+    about_sizer.Add(check_btn, 0, wx.ALIGN_CENTER)
+    update_status = wx.StaticText(about_panel, label="",
+                                  style=wx.ALIGN_CENTRE_HORIZONTAL)
+    about_sizer.Add(update_status, 0, wx.ALIGN_CENTER | wx.TOP, 6)
+    dialog_open = [True]
+
+    def _on_check_result(result):
+        if not dialog_open[0]:
+            return
+        try:
+            update_status.SetLabel(update_status_text(result))
+            update_status.Wrap(380)
+            check_btn.Enable()
+            about_panel.Layout()
+        except RuntimeError:
+            pass  # dialog already destroyed
+
+    def _on_check_now(_e):
+        check_btn.Disable()
+        update_status.SetLabel(t("dialog.about.update_checking"))
+        about_panel.Layout()
+        frame.download.check_update_now(on_result=_on_check_result)
+
+    check_btn.Bind(wx.EVT_BUTTON, _on_check_now)
 
     about_panel.SetSizer(about_sizer)
     notebook.AddPage(about_panel, t("dialog.about.tab_about"))
@@ -192,10 +227,29 @@ def show_about_dialog(frame):
     desc.SetFont(ui_font)
     copy_text.SetFont(ui_font)
     license_text.SetFont(mono_font)
+    auto_cb.SetFont(ui_font)
+    check_btn.SetFont(ui_font)
+    update_status.SetFont(ui_font)
 
     dlg.Centre()
     dlg.ShowModal()
+    dialog_open[0] = False
     dlg.Destroy()
+
+
+def update_status_text(result):
+    """One-line outcome of a manual update check for the About dialog."""
+    status = getattr(result, "status", None)
+    version = getattr(result, "version", None) or ""
+    if status == "ready":
+        return t("dialog.about.update_ready").format(version=version)
+    if status == "link":
+        return t("dialog.about.update_link").format(version=version)
+    if status == "current":
+        return t("dialog.about.update_current")
+    if status == "busy":
+        return t("dialog.about.update_busy")
+    return t("dialog.about.update_failed")
 
 
 def show_test_report_dialog(frame, radio_name, firmware_path, success, error_msg, log_content=""):

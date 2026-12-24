@@ -4,7 +4,7 @@
     "language_label": "Español",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 76
+    "machine_translations_added": 90
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Flashea firmware .kdhx en radios BTECH, Baofeng, Radtel\ny otras radios con bootloader KDH, desde cualquier sistema operativo.",
@@ -308,5 +308,19 @@
   "log.version_read_result": "Versión instalada de {radio}: {version} (leída de la radio, sin confirmar)",
   "log.version_read_none": "No se pudo leer ninguna versión. Si la radio muestra una pantalla PROGRAM, apáguela y vuelva a encenderla.",
   "log.version_saved": "Se recordó {version} como versión instalada de {radio}.",
-  "log.version_entry_invalid": "Se ignoró \"{version}\": no es un número de versión como 0.53 o 2.13A."
+  "log.version_entry_invalid": "Se ignoró \"{version}\": no es un número de versión como 0.53 o 2.13A.",
+  "dialog.about.auto_update": "Actualizar automáticamente (comprueba una vez al día)",
+  "dialog.about.check_now": "Buscar actualizaciones ahora",
+  "dialog.about.update_checking": "Buscando actualizaciones…",
+  "dialog.about.update_current": "Tiene la versión más reciente.",
+  "dialog.about.update_ready": "La versión {version} está lista. Haga clic en «Reiniciar para actualizar» en la barra de estado para instalarla.",
+  "dialog.about.update_link": "La versión {version} está disponible, pero no se puede instalar automáticamente en este sistema. Use el enlace «Actualización disponible» de la barra de estado.",
+  "dialog.about.update_failed": "No se pudieron buscar actualizaciones. Inténtelo más tarde.",
+  "dialog.about.update_busy": "Ya hay una búsqueda de actualizaciones en curso.",
+  "statusbar.update_checking": "Buscando actualizaciones…",
+  "statusbar.update_downloading": "Descargando actualización…",
+  "statusbar.update_downloading_pct": "Actualizando… {pct}%",
+  "statusbar.restart_to_update": "Reiniciar para actualizar",
+  "statusbar.restart_tooltip": "La versión {version} está lista para instalarse. Haga clic para reiniciar ahora.",
+  "statusbar.update_busy_warning": "Hay una operación en curso. La actualización se instalará cuando reinicie la aplicación."
 }

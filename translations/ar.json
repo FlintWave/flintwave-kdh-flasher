@@ -5,7 +5,7 @@
     "reviewed": false,
     "source": "machine",
     "direction": "rtl",
-    "machine_translations_added": 75
+    "machine_translations_added": 89
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "برمجة ملفات .kdhx على أجهزة BTECH وBaofeng وRadtel\nوغيرها من أجهزة الراديو ذات بوت-لودر KDH، من أي نظام تشغيل.",
@@ -309,5 +309,19 @@
   "log.version_read_result": "الإصدار المثبّت على {radio}: {version} (مقروء من الجهاز، غير مؤكد)",
   "log.version_read_none": "تعذّرت قراءة أي إصدار. إذا ظهرت شاشة PROGRAM على الجهاز فأطفئه ثم شغّله من جديد.",
   "log.version_saved": "تم تذكّر {version} كإصدار مثبّت على {radio}.",
-  "log.version_entry_invalid": "تم تجاهل \"{version}\": ليس رقم إصدار مثل 0.53 أو 2.13A."
+  "log.version_entry_invalid": "تم تجاهل \"{version}\": ليس رقم إصدار مثل 0.53 أو 2.13A.",
+  "dialog.about.auto_update": "التحديث تلقائيًا (يتحقق مرة واحدة يوميًا)",
+  "dialog.about.check_now": "التحقق من التحديثات الآن",
+  "dialog.about.update_checking": "جارٍ التحقق من التحديثات…",
+  "dialog.about.update_current": "لديك أحدث إصدار.",
+  "dialog.about.update_ready": "الإصدار {version} جاهز. انقر على «إعادة التشغيل للتحديث» في شريط الحالة لتثبيته.",
+  "dialog.about.update_link": "الإصدار {version} متاح لكن لا يمكن تثبيته تلقائيًا على هذا النظام. استخدم رابط «يتوفر تحديث» في شريط الحالة.",
+  "dialog.about.update_failed": "تعذّر التحقق من التحديثات. حاول مرة أخرى لاحقًا.",
+  "dialog.about.update_busy": "يجري التحقق من التحديثات بالفعل.",
+  "statusbar.update_checking": "جارٍ التحقق من التحديثات…",
+  "statusbar.update_downloading": "جارٍ تنزيل التحديث…",
+  "statusbar.update_downloading_pct": "جارٍ التحديث… {pct}%",
+  "statusbar.restart_to_update": "إعادة التشغيل للتحديث",
+  "statusbar.restart_tooltip": "الإصدار {version} جاهز للتثبيت. انقر لإعادة التشغيل الآن.",
+  "statusbar.update_busy_warning": "هناك عملية قيد التنفيذ. سيُثبَّت التحديث عند إعادة تشغيل التطبيق."
 }

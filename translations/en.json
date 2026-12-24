@@ -282,5 +282,14 @@
   "log.version_read_result": "Installed version of {radio}: {version} (read from the radio, unconfirmed)",
   "log.version_read_none": "No version could be read. If the radio shows a PROGRAM screen, power-cycle it.",
   "log.version_saved": "Remembered {version} as the installed version of {radio}.",
-  "log.version_entry_invalid": "Ignored \"{version}\": not a version number such as 0.53 or 2.13A."
+  "log.version_entry_invalid": "Ignored \"{version}\": not a version number such as 0.53 or 2.13A.",
+
+  "dialog.about.auto_update": "Update automatically (checks once a day)",
+  "dialog.about.check_now": "Check for updates now",
+  "dialog.about.update_checking": "Checking for updates…",
+  "dialog.about.update_current": "You have the latest version.",
+  "dialog.about.update_ready": "Version {version} is ready. Click Restart to Update in the status bar to install it.",
+  "dialog.about.update_link": "Version {version} is available but cannot be installed automatically on this system. Use the Update Available link in the status bar.",
+  "dialog.about.update_failed": "Could not check for updates. Try again later.",
+  "dialog.about.update_busy": "An update check is already running."
 }

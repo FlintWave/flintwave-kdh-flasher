@@ -4,7 +4,7 @@
     "language_label": "Italiano",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 75
+    "machine_translations_added": 89
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Esegui il flashing di firmware .kdhx su radio BTECH, Baofeng, Radtel\ne altre radio con bootloader KDH, da qualsiasi sistema operativo.",
@@ -308,5 +308,19 @@
   "log.version_read_result": "Versione installata di {radio}: {version} (letta dalla radio, non confermata)",
   "log.version_read_none": "Impossibile leggere una versione. Se la radio mostra una schermata PROGRAM, spegnila e riaccendila.",
   "log.version_saved": "{version} memorizzata come versione installata di {radio}.",
-  "log.version_entry_invalid": "\"{version}\" ignorato: non è un numero di versione come 0.53 o 2.13A."
+  "log.version_entry_invalid": "\"{version}\" ignorato: non è un numero di versione come 0.53 o 2.13A.",
+  "dialog.about.auto_update": "Aggiorna automaticamente (controlla una volta al giorno)",
+  "dialog.about.check_now": "Cerca aggiornamenti ora",
+  "dialog.about.update_checking": "Ricerca di aggiornamenti…",
+  "dialog.about.update_current": "Hai la versione più recente.",
+  "dialog.about.update_ready": "La versione {version} è pronta. Fai clic su «Riavvia per aggiornare» nella barra di stato per installarla.",
+  "dialog.about.update_link": "La versione {version} è disponibile ma non può essere installata automaticamente su questo sistema. Usa il link «Aggiornamento disponibile» nella barra di stato.",
+  "dialog.about.update_failed": "Impossibile cercare aggiornamenti. Riprova più tardi.",
+  "dialog.about.update_busy": "È già in corso una ricerca di aggiornamenti.",
+  "statusbar.update_checking": "Ricerca di aggiornamenti…",
+  "statusbar.update_downloading": "Download dell'aggiornamento…",
+  "statusbar.update_downloading_pct": "Aggiornamento… {pct}%",
+  "statusbar.restart_to_update": "Riavvia per aggiornare",
+  "statusbar.restart_tooltip": "La versione {version} è pronta per l'installazione. Fai clic per riavviare ora.",
+  "statusbar.update_busy_warning": "È in corso un'operazione. L'aggiornamento verrà installato al riavvio dell'app."
 }

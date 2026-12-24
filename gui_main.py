@@ -354,6 +354,9 @@ class FlasherFrame(wx.Frame):
         threading.Thread(target=self._check_update, daemon=True).start()
         threading.Thread(target=self._fetch_manifest, daemon=True).start()
         threading.Thread(target=self.handset.port_poll_loop, daemon=True).start()
+        # Runs once the main loop is up: confirms a successful start to an
+        # updater that is waiting to decide whether to roll back.
+        wx.CallAfter(self.download.note_started)
 
     # ------------------------------------------------------------------
     # i18n helpers

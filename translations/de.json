@@ -4,7 +4,7 @@
     "language_label": "Deutsch",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 75
+    "machine_translations_added": 89
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Flashen Sie .kdhx-Firmware auf BTECH-, Baofeng-, Radtel-\nund andere Funkgeräte mit KDH-Bootloader, von jedem Betriebssystem aus.",
@@ -308,5 +308,19 @@
   "log.version_read_result": "Installierte Version von {radio}: {version} (vom Funkgerät gelesen, unbestätigt)",
   "log.version_read_none": "Es konnte keine Version gelesen werden. Zeigt das Funkgerät einen PROGRAM-Bildschirm, schalten Sie es aus und wieder ein.",
   "log.version_saved": "{version} wurde als installierte Version von {radio} gespeichert.",
-  "log.version_entry_invalid": "\"{version}\" wurde ignoriert: keine Versionsnummer wie 0.53 oder 2.13A."
+  "log.version_entry_invalid": "\"{version}\" wurde ignoriert: keine Versionsnummer wie 0.53 oder 2.13A.",
+  "dialog.about.auto_update": "Automatisch aktualisieren (prüft einmal täglich)",
+  "dialog.about.check_now": "Jetzt nach Updates suchen",
+  "dialog.about.update_checking": "Suche nach Updates…",
+  "dialog.about.update_current": "Sie verwenden die neueste Version.",
+  "dialog.about.update_ready": "Version {version} ist bereit. Klicken Sie in der Statusleiste auf „Neustart zum Aktualisieren“, um sie zu installieren.",
+  "dialog.about.update_link": "Version {version} ist verfügbar, kann auf diesem System aber nicht automatisch installiert werden. Verwenden Sie den Link „Update verfügbar“ in der Statusleiste.",
+  "dialog.about.update_failed": "Die Suche nach Updates ist fehlgeschlagen. Versuchen Sie es später erneut.",
+  "dialog.about.update_busy": "Eine Update-Prüfung läuft bereits.",
+  "statusbar.update_checking": "Suche nach Updates…",
+  "statusbar.update_downloading": "Update wird heruntergeladen…",
+  "statusbar.update_downloading_pct": "Aktualisierung… {pct}%",
+  "statusbar.restart_to_update": "Neustart zum Aktualisieren",
+  "statusbar.restart_tooltip": "Version {version} ist installationsbereit. Klicken Sie, um jetzt neu zu starten.",
+  "statusbar.update_busy_warning": "Ein Vorgang läuft gerade. Das Update wird installiert, wenn Sie die App neu starten."
 }

@@ -4,7 +4,7 @@
     "language_label": "Русский",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 75
+    "machine_translations_added": 89
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Прошивайте файлы .kdhx на радиостанции BTECH, Baofeng, Radtel\nи другие с загрузчиком KDH из любой ОС.",
@@ -308,5 +308,19 @@
   "log.version_read_result": "Установленная версия {radio}: {version} (прочитана с радиостанции, не подтверждена)",
   "log.version_read_none": "Версию прочитать не удалось. Если на радиостанции виден экран PROGRAM, выключите и снова включите её.",
   "log.version_saved": "Версия {version} запомнена как установленная для {radio}.",
-  "log.version_entry_invalid": "Значение «{version}» пропущено: это не номер версии вида 0.53 или 2.13A."
+  "log.version_entry_invalid": "Значение «{version}» пропущено: это не номер версии вида 0.53 или 2.13A.",
+  "dialog.about.auto_update": "Обновлять автоматически (проверка раз в день)",
+  "dialog.about.check_now": "Проверить обновления сейчас",
+  "dialog.about.update_checking": "Поиск обновлений…",
+  "dialog.about.update_current": "У вас последняя версия.",
+  "dialog.about.update_ready": "Версия {version} готова. Нажмите «Перезапустить для обновления» в строке состояния, чтобы установить её.",
+  "dialog.about.update_link": "Доступна версия {version}, но на этой системе её нельзя установить автоматически. Воспользуйтесь ссылкой «Доступно обновление» в строке состояния.",
+  "dialog.about.update_failed": "Не удалось проверить обновления. Повторите попытку позже.",
+  "dialog.about.update_busy": "Проверка обновлений уже выполняется.",
+  "statusbar.update_checking": "Поиск обновлений…",
+  "statusbar.update_downloading": "Загрузка обновления…",
+  "statusbar.update_downloading_pct": "Обновление… {pct}%",
+  "statusbar.restart_to_update": "Перезапустить для обновления",
+  "statusbar.restart_tooltip": "Версия {version} готова к установке. Нажмите, чтобы перезапустить сейчас.",
+  "statusbar.update_busy_warning": "Выполняется операция. Обновление будет установлено при перезапуске приложения."
 }
