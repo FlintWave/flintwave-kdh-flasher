@@ -1,5 +1,22 @@
 # Changelog
 
+## v26.12.4 — 2026-12-24
+
+### Flash safety
+
+- **A file for another radio is caught before flashing.** Changing the radio or answering the variant question differently now clears a firmware file that was downloaded or chosen for the previous radio, and the Log says why. Before a flash the app also checks the file type (.kdhx or .BTF) and the file name against the radio's expected pattern (for example `NRFB_ONLY_*.kdhx`); a mismatch opens a warning with Cancel as the default and "Flash this file anyway" as the explicit override. Other KDH Radio accepts any .kdhx.
+- **Closing the window no longer kills a running flash.** The close button, Ctrl+Q and Ctrl+W are refused while a flash is writing, with a warning that closing now can leave the radio unable to start. A forced close by the system (logout, shutdown) cannot be stopped.
+- **Probe and flash never open the same port at once.** Flash, Diagnostics, Dry run and Read version wait for the port check to finish (a message says so), and no port check starts during an operation. Buttons are disabled immediately on click. A cable plugged in during a flash is picked up when the flash ends.
+- **The flash workers use the selection confirmed in the dialog.** Radio, ports and file are fixed when you confirm; nothing changed afterwards reaches a running flash.
+- **KDH radios: one corrupted reply no longer aborts a flash.** A reply with a bad checksum, length or end byte is retried like a timeout within the existing five attempts; a reply that stays corrupted stops with "Corrupted reply from radio … check the cable". A resend after a corrupted acknowledgement rewrites the same block; this has not yet been checked on a radio.
+- **RT-950 Pro: a radio that stops answering gives a clear error** ("No response from radio at step: …") instead of an internal formatting error.
+
+### Downloads and updates
+
+- **Radtel downloads always use the checked release.** A newer version found on radtels.com is shown once in the Log as a hint; the Download button keeps the hash-pinned manifest entry. The radtels.com check now runs in the background with failures cached for an hour, so selecting a radio no longer waits on the network.
+- **App updates are verified.** Releases now include a `SHA256SUMS` file. The updater downloads the update to a private temporary file, checks it against `SHA256SUMS` from the same release and installs only on a match; older releases without the file, or a mismatch, show the "update available" link instead. A staged update never restarts the app while a flash or download runs. Git installs ask (Yes/No, No default) before running `git pull` and restarting.
+- New translation keys in all eight catalogs (machine-translated, unreviewed).
+
 ## v26.12.3 — 2026-12-24
 
 ### Firmware versions and rollback

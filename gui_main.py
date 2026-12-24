@@ -42,7 +42,7 @@ from gui_download import DownloadController
 from gui_flash import FlashController
 from gui_handset import HandsetController, PortGuard
 
-VERSION = "26.12.3"
+VERSION = "26.12.4"
 
 FONT_SIZES = [9, 11, 12, 14, 16]
 

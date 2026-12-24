@@ -10,5 +10,5 @@
 - [x] 6. Shared serial-port guard; poll signature fix
 - [x] 7. KDH corrupted reply retried
 - [x] 8. BTF missing reply error
-- [ ] 9. Translations, CHANGELOG, VERSION 26.12.4, metainfo
+- [x] 9. Translations, CHANGELOG, VERSION 26.12.4, metainfo
 - [ ] 10. Hardware check: KDH resend after corrupted ACK; close veto and dialogs on a display
