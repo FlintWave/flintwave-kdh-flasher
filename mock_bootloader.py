@@ -336,7 +336,11 @@ class BTFBootloader:
     TRAILER = 0x55
 
     def __init__(self, *, model_mismatch=False, chunk_nak_once=None,
-                 chunk_fatal=None, end_status=ACK):
+                 chunk_fatal=None, end_status=ACK, silent_at=None):
+        # silent_at: (cmd, seq-or-None) — from that command on, never reply
+        # (radio dropped out of bootloader mode / cable pulled).
+        self.silent_at = silent_at
+        self._silent = False
         self.model_mismatch = model_mismatch
         self.chunk_nak_once = set(chunk_nak_once or ())
         self.chunk_fatal = chunk_fatal
@@ -379,6 +383,12 @@ class BTFBootloader:
         crc_calc = crc16_ccitt(packet[1:6 + data_len])
         if packet[-1] != self.TRAILER or crc_recv != crc_calc:
             return self._resp(cmd, 0xE2)
+
+        if self.silent_at and cmd == self.silent_at[0] and (
+                self.silent_at[1] is None or args == self.silent_at[1]):
+            self._silent = True
+        if self._silent:
+            return b""
 
         if cmd == _btf.CMD_PROBE:
             self.state = "probed"

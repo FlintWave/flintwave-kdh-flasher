@@ -2163,6 +2163,35 @@ class TestEndToEndFlashBTF(unittest.TestCase):
         with self.mb.patch_serial(self.flash_btf, engine=engine):
             self.assertTrue(self.flash_btf.probe_port("/dev/mock"))
 
+    def _silent_flash(self, silent_at):
+        # Fake clock: each time() call advances 10 ms so read timeouts expire
+        # without real waiting.
+        clock = {"t": 0.0}
+
+        def fake_time():
+            clock["t"] += 0.01
+            return clock["t"]
+        saved = self.flash_btf.time
+        self.flash_btf.time = types.SimpleNamespace(
+            time=fake_time, sleep=lambda s: None)
+        try:
+            engine = self.mb.BTFBootloader(silent_at=silent_at)
+            with self.assertRaises(TimeoutError) as cm:
+                self._flash(engine, self._btf(3))
+        finally:
+            self.flash_btf.time = saved
+        return engine, str(cm.exception)
+
+    def test_btf_silent_radio_reports_step(self):
+        # Fix 8: a missing reply used to crash with a TypeError formatting
+        # None as 0x{:02X}; now it is a TimeoutError naming the step.
+        b = self.flash_btf
+        _, msg = self._silent_flash((b.CMD_MODEL, None))
+        self.assertIn("No response from radio at step: model verification", msg)
+        engine, msg = self._silent_flash((b.CMD_DATA, 1))
+        self.assertIn("chunk 2/", msg)
+        self.assertFalse(engine.finished)
+
     def test_btf_end_nonack_is_tolerated(self):
         # The radio may reset mid-END and reply with a non-ACK status; the
         # flasher treats that as still-successful (logs, does not raise).

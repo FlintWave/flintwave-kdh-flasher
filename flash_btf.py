@@ -294,6 +294,16 @@ def diagnostic_probe(port: str, timeout: float = 1.0) -> dict:
     return info
 
 
+def _require_reply(result, step):
+    """send_command returns (None, b"") when the radio never answered: turn
+    that into a clear error instead of formatting None as a status byte."""
+    if result is None:
+        raise TimeoutError(f"No response from radio at step: {step}. "
+                           "The radio may have left bootloader mode or the "
+                           "cable is loose.")
+    return result
+
+
 def flash_to_port(port: str, btf_bytes: bytes,
                   log_cb=None, progress_cb=None) -> None:
     """Flash an already-loaded .BTF file to a single radio on `port`.
@@ -343,6 +353,7 @@ def flash_to_port(port: str, btf_bytes: bytes,
         # Step 2: version handshake
         _log("Version handshake (BOOTLOADER_V3)…")
         result, _ = send_command(ser, CMD_VERSION, data=VERSION_STRING, timeout=3.0)
+        _require_reply(result, "version handshake")
         if result != ACK:
             raise RuntimeError(
                 f"Version handshake failed: 0x{result:02X} "
@@ -352,6 +363,7 @@ def flash_to_port(port: str, btf_bytes: bytes,
         # Step 3: model verification
         _log(f"Verifying model signature: \"{info['model_str']}\"…")
         result, _ = send_command(ser, CMD_MODEL, data=model_sig, timeout=3.0)
+        _require_reply(result, "model verification")
         if result != ACK:
             raise RuntimeError(
                 f"Model verification failed: 0x{result:02X} "
@@ -362,6 +374,7 @@ def flash_to_port(port: str, btf_bytes: bytes,
         _log(f"Announcing {total_chunks} chunks…")
         count_data = struct.pack(">H", total_chunks - 1)
         result, _ = send_command(ser, CMD_PKG_COUNT, data=count_data, timeout=3.0)
+        _require_reply(result, "package count")
         if result != ACK:
             raise RuntimeError(
                 f"Package count rejected: 0x{result:02X} "
@@ -377,6 +390,7 @@ def flash_to_port(port: str, btf_bytes: bytes,
                 block = block + b"\x00" * (DATA_BLOCK_SIZE - len(block))
 
             result, _ = send_command(ser, CMD_DATA, args=seq, data=block, timeout=10.0)
+            _require_reply(result, f"chunk {seq + 1}/{total_chunks}")
             if result != ACK:
                 raise RuntimeError(
                     f"Chunk {seq + 1}/{total_chunks} rejected: 0x{result:02X} "
