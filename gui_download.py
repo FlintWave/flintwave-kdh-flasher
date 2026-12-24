@@ -76,6 +76,10 @@ class DownloadController:
         # hint presenter and flash workers keep reading frame.manifest.
         self.manifest = None
         self._update_url = None   # set by notify_update when an update is detected
+        # Resolved radio id the chosen firmware file was downloaded or picked
+        # for. When the resolved radio changes, sync_file_to_radio clears the
+        # file so a file meant for another radio/variant is never flashed.
+        self._file_radio_id = None
 
         # Auto-updater state
         self._update_downloaded_path = None
@@ -350,9 +354,41 @@ class DownloadController:
 
         frame._set_hint(frame._compute_hint_state())
 
+    def _set_file_for_radio(self, path, radio_id):
+        """Set the firmware path and remember which radio it was chosen for."""
+        self._file_radio_id = radio_id
+        self.frame.file_path.SetValue(path)
+
+    def sync_file_to_radio(self):
+        """Clear the firmware file when the resolved radio id changed.
+
+        A file chosen before any radio was resolved is adopted by the first
+        radio resolved; after that any change (including back to an unresolved
+        variant) clears it, with a log line saying why.
+        """
+        frame = self.frame
+        radio = frame._get_selected_radio()
+        current = radio["id"] if radio else None
+        try:
+            path = frame.file_path.GetValue()
+        except Exception:
+            return
+        if not path:
+            self._file_radio_id = current
+            return
+        if self._file_radio_id is None:
+            self._file_radio_id = current
+            return
+        if current != self._file_radio_id:
+            frame.log_msg(t("safety.log_file_cleared").format(
+                file=os.path.basename(path)))
+            self._file_radio_id = current
+            frame.file_path.SetValue("")
+
     def on_radio_changed(self, event):
         frame = self.frame
         frame._terminal_state = None
+        self.sync_file_to_radio()
         self.update_radio_info()
         frame._update_workflow_gating()
 
@@ -414,7 +450,7 @@ class DownloadController:
             frame.log_msg("")
             frame.log_msg(t("log.firmware_ready"))
 
-            wx.CallAfter(frame.file_path.SetValue, kdhx_path)
+            wx.CallAfter(self._set_file_for_radio, kdhx_path, radio["id"])
             frame._terminal_state = None
 
         except Exception as e:
@@ -470,7 +506,8 @@ class DownloadController:
                             wildcard=t("filedlg.wildcard"),
                             style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST)
         if dlg.ShowModal() == wx.ID_OK:
-            frame.file_path.SetValue(dlg.GetPath())
+            radio = frame._get_selected_radio()
+            self._set_file_for_radio(dlg.GetPath(), radio["id"] if radio else None)
         dlg.Destroy()
         frame._terminal_state = None
         frame._set_hint(frame._compute_hint_state())

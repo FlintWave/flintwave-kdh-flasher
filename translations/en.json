@@ -282,5 +282,10 @@
   "log.version_read_result": "Installed version of {radio}: {version} (read from the radio, unconfirmed)",
   "log.version_read_none": "No version could be read. If the radio shows a PROGRAM screen, power-cycle it.",
   "log.version_saved": "Remembered {version} as the installed version of {radio}.",
-  "log.version_entry_invalid": "Ignored \"{version}\": not a version number such as 0.53 or 2.13A."
+  "log.version_entry_invalid": "Ignored \"{version}\": not a version number such as 0.53 or 2.13A.",
+  "safety.file_mismatch_title": "Firmware file does not match the radio",
+  "safety.file_wrong_extension": "The file {file} is not the right type for the {radio}. Flashing firmware made for a different radio can leave it unable to start.\n\nCancel and choose the firmware for this radio, unless you are sure this file is correct.",
+  "safety.file_wrong_pattern": "The file {file} does not look like firmware for the {radio} (expected a name like {pattern}). Flashing firmware made for a different radio or variant can leave it unable to start.\n\nCancel and choose the firmware for this radio, unless you are sure this file is correct.",
+  "safety.button_flash_this_file": "Flash this file anyway",
+  "safety.log_file_cleared": "Firmware file {file} was cleared because the selected radio changed. Download or choose the firmware for the new radio."
 }

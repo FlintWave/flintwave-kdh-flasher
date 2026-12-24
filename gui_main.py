@@ -1094,6 +1094,7 @@ class FlasherFrame(wx.Frame):
         """Record a variant answer and refresh the panel + Download gating."""
         self._variant_choice[group_id] = choice
         self._terminal_state = None
+        self.download.sync_file_to_radio()
         self._update_radio_info()
         self._update_workflow_gating()
 

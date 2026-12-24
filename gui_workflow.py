@@ -15,6 +15,7 @@ they live here where they can be unit-tested without a display or wxPython.
 controls, calling ``.Enable()`` / rendering text).
 """
 
+import os
 from collections import namedtuple
 
 # Terminal states are sticky: once a flash/dry-run/diagnostics run finishes, the
@@ -78,3 +79,30 @@ def compute_gates(radio_chosen, firmware_ready, handset_ready):
         handset=bool(firmware_ready),
         flash=bool(firmware_ready) and bool(handset_ready),
     )
+
+
+# Reasons check_firmware_file can return (i18n keys under safety.*).
+FILE_OK = None
+FILE_WRONG_EXTENSION = "safety.file_wrong_extension"
+FILE_WRONG_PATTERN = "safety.file_wrong_pattern"
+
+
+def check_firmware_file(path, radio):
+    """Does the chosen firmware file fit the selected radio?
+
+    Returns FILE_OK, FILE_WRONG_EXTENSION (.kdhx vs .BTF against the radio's
+    protocol) or FILE_WRONG_PATTERN (basename does not match the radio's
+    ``firmware_filename_pattern``). Case-insensitive. No radio: FILE_OK
+    (nothing to compare against).
+    """
+    import fnmatch
+    if not radio or not path:
+        return FILE_OK
+    name = os.path.basename(path).lower()
+    want_ext = ".btf" if radio.get("protocol") == "btf" else ".kdhx"
+    if not name.endswith(want_ext):
+        return FILE_WRONG_EXTENSION
+    pattern = (radio.get("firmware_filename_pattern") or "*" + want_ext).lower()
+    if not fnmatch.fnmatchcase(name, pattern):
+        return FILE_WRONG_PATTERN
+    return FILE_OK

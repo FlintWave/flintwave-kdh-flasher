@@ -64,6 +64,7 @@ from gui_dialogs import (
     show_test_report_dialog, show_version_entry_dialog,
     show_version_decision_dialog,
 )
+from gui_workflow import check_firmware_file
 from gui_handset import (
     STATUS_FLASHING, STATUS_DONE, STATUS_FAILED, STATUS_SKIPPED,
 )
@@ -255,6 +256,19 @@ class FlashController:
             keys = t("fallback.bootloader_keys")
             radio_name = t("fallback.radio_name")
             tested = False
+
+        # File/radio match: a file fetched or picked for another radio (or
+        # variant) must not reach the port without an explicit override.
+        mismatch = check_firmware_file(firmware_path, radio)
+        if mismatch:
+            if not show_version_decision_dialog(
+                    frame, t("safety.file_mismatch_title"),
+                    t(mismatch).format(
+                        file=os.path.basename(firmware_path),
+                        radio=radio_name,
+                        pattern=radio.get("firmware_filename_pattern", "")),
+                    t("safety.button_flash_this_file")):
+                return
 
         warning = ""
         if not tested:

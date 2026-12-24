@@ -3966,5 +3966,71 @@ class TestVersionDetectionTranslations(unittest.TestCase):
                     self.assertIn("version.hint." + r["version_screen_hint"], en)
 
 
+class TestFirmwareFileMatch(unittest.TestCase):
+    """Fix 1: a file meant for another radio/variant is caught before flashing."""
+
+    def setUp(self):
+        import gui_workflow as gw
+        import firmware_download as dl
+        self.gw = gw
+        self.dl = dl
+
+    def test_nrf_file_on_nrfb_radio_blocked(self):
+        radio = self.dl.get_radio_by_id("bf-f8hp-pro-nrfb")
+        self.assertEqual(self.gw.check_firmware_file(
+            "/tmp/NRF_ONLY_V0.52.kdhx", radio), self.gw.FILE_WRONG_PATTERN)
+
+    def test_btf_file_on_kdh_radio_blocked(self):
+        radio = self.dl.get_radio_by_id("rt-470")
+        self.assertEqual(self.gw.check_firmware_file(
+            "/tmp/RT950_V2.0.BTF", radio), self.gw.FILE_WRONG_EXTENSION)
+
+    def test_kdhx_file_on_btf_radio_blocked(self):
+        radio = self.dl.get_radio_by_id("rt-950-pro")
+        self.assertEqual(self.gw.check_firmware_file(
+            "/tmp/x.kdhx", radio), self.gw.FILE_WRONG_EXTENSION)
+
+    def test_matching_files_ok(self):
+        self.assertIsNone(self.gw.check_firmware_file(
+            "/tmp/NRFB_ONLY_V0.52.kdhx",
+            self.dl.get_radio_by_id("bf-f8hp-pro-nrfb")))
+        self.assertIsNone(self.gw.check_firmware_file(
+            "/tmp/RT950_V2.0.btf", self.dl.get_radio_by_id("rt-950-pro")))
+
+    def test_generic_radio_accepts_any_kdhx(self):
+        self.assertIsNone(self.gw.check_firmware_file(
+            "/home/u/my_build.kdhx", self.dl.get_radio_by_id("generic")))
+
+    def test_radio_change_clears_file(self):
+        try:
+            import gui_download
+            import i18n
+        except ImportError:
+            self.skipTest("gui_download not importable")
+        i18n.load_bundled_en()
+        state = {"radio": {"id": "bf-f8hp-pro"}}
+        f = types.SimpleNamespace()
+        f.value = ""
+        f.file_path = types.SimpleNamespace(
+            GetValue=lambda: f.value, SetValue=lambda v: setattr(f, "value", v))
+        f.logs = []
+        f.log_msg = f.logs.append
+        f._get_selected_radio = lambda: state["radio"]
+        ctrl = gui_download.DownloadController(f)
+        ctrl._set_file_for_radio("/d/NRF_ONLY_V0.52.kdhx", "bf-f8hp-pro")
+        ctrl.sync_file_to_radio()           # same radio: kept
+        self.assertEqual(f.value, "/d/NRF_ONLY_V0.52.kdhx")
+        state["radio"] = {"id": "bf-f8hp-pro-nrfb"}
+        ctrl.sync_file_to_radio()           # variant changed: cleared
+        self.assertEqual(f.value, "")
+        self.assertTrue(any("NRF_ONLY_V0.52.kdhx" in m for m in f.logs))
+        # A file browsed before any radio is adopted, not cleared.
+        state["radio"] = None
+        ctrl._set_file_for_radio("/d/mine.kdhx", None)
+        state["radio"] = {"id": "generic"}
+        ctrl.sync_file_to_radio()
+        self.assertEqual(f.value, "/d/mine.kdhx")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
