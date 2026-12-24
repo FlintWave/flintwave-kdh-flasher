@@ -7,6 +7,7 @@ locally and tracks which firmware versions have been flashed to each radio.
 """
 
 import json
+import logging
 import os
 import re
 import tempfile
@@ -245,6 +246,9 @@ def record_flash(radio_id, version, sha256):
         "firmware_sha256": sha256,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+    # A successful flash replaces any version the user typed in earlier.
+    if isinstance(state.get("installed_versions"), dict):
+        state["installed_versions"].pop(radio_id, None)
     _save_state(state)
 
 
@@ -255,6 +259,100 @@ def get_last_flashed(radio_id):
     """
     state = _load_state()
     return state.get("last_flashed", {}).get(radio_id)
+
+
+def get_user_version(radio_id):
+    """Return the installed version the user typed in for a radio, or None."""
+    state = _load_state()
+    entry = state.get("installed_versions", {})
+    entry = entry.get(radio_id) if isinstance(entry, dict) else None
+    version = entry.get("version") if isinstance(entry, dict) else None
+    return version if isinstance(version, str) and version.strip() else None
+
+
+def set_user_version(radio_id, version):
+    """Remember a user-entered installed version for a radio.
+
+    A falsy/blank version clears the stored entry. Replaced by the flashed
+    version after a successful flash (see record_flash).
+    """
+    state = _load_state()
+    versions = state.get("installed_versions")
+    if not isinstance(versions, dict):
+        versions = state["installed_versions"] = {}
+    version = (version or "").strip()
+    if version:
+        versions[radio_id] = {
+            "version": version,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    else:
+        versions.pop(radio_id, None)
+    _save_state(state)
+
+
+_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+_log = logging.getLogger(__name__)
+
+
+def _valid_older_entry(entry):
+    """Return a cleaned older_versions entry, or None when malformed.
+
+    Pinned exactly like the current release: https URL on an allowed
+    download domain and a 64-hex SHA-256. Unknown keys are ignored.
+    """
+    from urllib.parse import urlparse
+    from firmware_download import ALLOWED_DOMAINS
+    try:
+        version = entry["version"]
+        url = entry["url"]
+        sha = entry["sha256"]
+        if not (isinstance(version, str) and version.strip()
+                and isinstance(url, str) and isinstance(sha, str)):
+            return None
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or parsed.hostname not in ALLOWED_DOMAINS:
+            return None
+        if ".." in parsed.path or not _SHA256_RE.match(sha):
+            return None
+    except (KeyError, TypeError):
+        return None
+    clean = {"version": version.strip(), "url": url, "sha256": sha.lower()}
+    for key in ("notes", "date"):
+        val = entry.get(key)
+        if isinstance(val, str) and val:
+            clean[key] = val
+    return clean
+
+
+def get_older_versions(radio_id, manifest=None):
+    """Older releases listed for a radio under ``older_versions``.
+
+    Returns validated entries, newest first when comparable. Malformed
+    entries are dropped with a log line; the rest still load. Old app
+    versions never read this key, so top-level fields are unaffected.
+    """
+    import functools
+    from firmware_version import compare_versions
+    if manifest is None:
+        manifest = fetch_manifest()
+    info = manifest.get(radio_id) if manifest else None
+    raw = info.get("older_versions") if isinstance(info, dict) else None
+    if not isinstance(raw, list):
+        return []
+    entries = []
+    for entry in raw:
+        clean = _valid_older_entry(entry) if isinstance(entry, dict) else None
+        if clean is None:
+            _log.warning("dropping malformed older_versions entry for %s: %r",
+                         radio_id, entry)
+        else:
+            entries.append(clean)
+
+    def _cmp(a, b):
+        return compare_versions(b["version"], a["version"]) or 0  # newest first
+    return sorted(entries, key=functools.cmp_to_key(_cmp))
 
 
 # Sentinel firmware version used when the version can't be parsed from the

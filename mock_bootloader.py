@@ -401,3 +401,117 @@ class BTFBootloader:
 
     def commands_seen(self):
         return [t[0] for t in self.transcript]
+
+
+# --------------------------------------------------------------------------- #
+# Fake clone-mode (normal mode) radio, for version-read tests
+# --------------------------------------------------------------------------- #
+class FakeCloneRadio:
+    """Serial-like fake of a radio in normal ("clone") mode.
+
+    Unlike the bootloader engines above this is *not* a state machine for
+    flashing: it only answers the read-only subset (ident magic, handshake
+    probes, read-block, ACK) and is deliberately paranoid. It carries its own
+    allow-list, written out per family here and not derived from radios.json
+    or radio_version.py, so an enforcement bug in the code under test cannot
+    hide. Any byte string outside the list is recorded in ``violations`` (and
+    raises AssertionError so a direct call fails loudly). ``assert_clean()``
+    additionally requires that the exit byte arrived last.
+    """
+
+    ACK = b"\x06"
+
+    def __init__(self, *, magic, handshake, exit_byte=b"E", memory=None,
+                 block_size=0x40, read_cmd=b"S", reply_hdr=b"X",
+                 silent=False, truncate_reply=None):
+        self.magic = magic
+        self.handshake = dict(handshake)   # send bytes -> reply bytes
+        self.exit_byte = exit_byte
+        self.memory = dict(memory or {})   # addr -> bytes (block_size long)
+        self.block_size = block_size
+        self.read_cmd = read_cmd
+        self.reply_hdr = reply_hdr
+        self.silent = silent
+        self.truncate_reply = truncate_reply
+        self.rx = bytearray()
+        self.writes = []
+        self.violations = []
+        self.timeout = None
+        self.closed = False
+        self.in_program_mode = False
+        allowed = {magic, exit_byte, self.ACK, *self.handshake}
+        for addr in self.memory:
+            allowed.add(self._frame(addr))
+        self.allowed = frozenset(allowed)
+
+    # ---- family factories -------------------------------------------------
+    @classmethod
+    def uv17pro(cls, magic=b"PROGRAMBF5RTECHU", version=b"V0.53",
+                block_addr=0x1EC0, dummy_addr=0x1E80, **kw):
+        block = bytearray(0x40)
+        block[48:48 + len(version)] = version
+        return cls(magic=magic,
+                   handshake={b"\x46": b"\x01" * 16, b"\x4d": b"\x02" * 15},
+                   memory={dummy_addr: bytes(0x40), block_addr: bytes(block)},
+                   **kw)
+
+    @classmethod
+    def jc8810(cls, magic=b"PROGRAMJC81U", fingerprint=bytes.fromhex(
+            "000000 3A 00 20 E8 04".replace(" ", "")), **kw):
+        return cls(magic=magic, handshake={b"F": fingerprint}, **kw)
+
+    # ---- helpers ------------------------------------------------------------
+    def _frame(self, addr):
+        import struct
+        return struct.pack(">cHB", self.read_cmd, addr, self.block_size)
+
+    def _queue(self, data):
+        if self.truncate_reply is not None:
+            data = data[:self.truncate_reply]
+        self.rx += data
+
+    # ---- serial-like API ----------------------------------------------------
+    def reset_input_buffer(self):
+        self.rx.clear()
+
+    def close(self):
+        self.closed = True
+
+    def write(self, data):
+        import struct
+        data = bytes(data)
+        self.writes.append(data)
+        if data not in self.allowed:
+            self.violations.append(data)
+            raise AssertionError("non-allow-listed bytes written: " + data.hex())
+        if data == self.exit_byte:
+            self.in_program_mode = False
+            return len(data)
+        if self.silent:
+            return len(data)
+        if data == self.magic:
+            self.in_program_mode = True
+            self._queue(self.ACK)
+        elif data in self.handshake and self.in_program_mode:
+            self._queue(self.handshake[data])
+        elif data == self.ACK and self.in_program_mode:
+            self._queue(self.ACK)
+        elif len(data) == 4 and data[:1] == self.read_cmd and self.in_program_mode:
+            addr = struct.unpack(">H", data[1:3])[0]
+            self._queue(self.reply_hdr + data[1:4] + self.memory[addr])
+        return len(data)
+
+    def read(self, n=1):
+        out = bytes(self.rx[:n])
+        del self.rx[:n]
+        return out
+
+    # ---- assertions ---------------------------------------------------------
+    def assert_clean(self):
+        """Fail unless only allow-listed bytes were seen and exit came last."""
+        if self.violations:
+            raise AssertionError("violations: %r" % self.violations)
+        if not self.writes or self.writes[-1] != self.exit_byte:
+            raise AssertionError("exit byte missing or not last: %r" % self.writes)
+        if self.in_program_mode:
+            raise AssertionError("radio left in program mode")

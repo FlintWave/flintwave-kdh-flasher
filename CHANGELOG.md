@@ -1,5 +1,15 @@
 # Changelog
 
+## v26.12.3 — 2026-12-24
+
+### Firmware versions and rollback
+
+- **Same or newer firmware is no longer flashed by accident.** The flash step compares the selected version with what is installed (a version read from the radio, one you typed, or the app's own last-flashed record, in that order). Same version: a dialog says the radio already has it and defaults to Cancel, with "Flash anyway" as the explicit repair path. Older version: a rollback dialog names both versions, says the vendor does not promise downgrades and that settings may not load or may reset, recommends a CHIRP or CPS backup first, and needs a tick in "I understand" before the confirm button works (Cancel is the default). Versions in different numbering schemes (for example 1.25a and 1.0.7) get a note and no older/newer claim. With only the last-flashed record the dialogs behave as before.
+- **Manual entry fallback.** When nothing is known about the installed version, a dialog asks for the version shown on the radio (optional, with Skip). The BF-F8HP Pro text points to Menu > Radio Info; other radios say to check the radio's menu or manual. A typed version is remembered per radio in the app's state file and replaced by the flashed version after a successful flash.
+- **Read version (experimental).** New button in the Flash column for the RT-470 and A36plus. The BF-F8HP Pro and UV-25 Pro have no read method: CHIRP's UV-17Pro driver does not use the block read the first draft assumed, so nothing is sent to them and the button offers manual entry instead. It sends read-only queries in normal mode (not bootloader mode). Every byte the app can write is on an exact allow-list per radio (ident magic, the `F` probe, exit byte); anything else raises before it reaches the port. The exit byte is always sent, with at most 3 attempts and 3 seconds. All of these read methods ship with `version_read_verified: false` and come from CHIRP's drivers, not from a hardware capture, so nothing reads the radio unless you press the button, and results are labelled unconfirmed. The default flash path sends no clone-mode bytes.
+- **Install a different version.** New button next to Browse opens a chooser with older releases from the manifest plus "Choose a file from disk". Manifest downloads are verified against a pinned SHA-256 and the downgrade confirmation above still applies. The manifest gained an optional `older_versions` list per radio (`manifest_version` stays 1; older app versions ignore it). No older bundle is listed yet: the BTECH V0.33 and V0.44 bundles download, but each holds a single `BTECH_V0.xx.kdhx` rather than the `NRF_ONLY_` / `NRFB_ONLY_` files these entries expect, so they were not published for either variant without hardware confirmation.
+- New translation keys in all eight catalogs (machine-translated, unreviewed).
+
 ## v26.12.2 — 2026-12-23
 
 ### Linux

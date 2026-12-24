@@ -105,6 +105,14 @@ if wx is not None:
             file_row.Add(self.browse_btn, 0)
             sizer.Add(file_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
+            # Deliberate rollback: pick an older release (manifest) or a file
+            # from disk. The downgrade itself is confirmed in the flash flow.
+            self.rollback_btn = wx.Button(self, label=t("button.rollback"))
+            frame._tr_label(self.rollback_btn, "button.rollback")
+            self.rollback_btn.Bind(wx.EVT_BUTTON, frame.on_rollback)
+            sizer.Add(self.rollback_btn, 0,
+                      wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
             # Hardware-variant walkthrough (question + identification steps +
             # one answer per variant) renders here, in the column's otherwise
             # empty space directly under the picker it refines. It previously
@@ -129,6 +137,7 @@ if wx is not None:
             frame.download_btn = self.download_btn
             frame.file_path = self.file_path
             frame.browse_btn = self.browse_btn
+            frame.rollback_btn = self.rollback_btn
             frame._variant_panel = self.variant_box
 
     class HandsetColumn(wx.Panel):
@@ -257,6 +266,14 @@ if wx is not None:
             sec_row.Add(self.diag_btn, 1)
             sizer.Add(sec_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 6)
 
+            # Opt-in, read-only installed-version query (experimental: no
+            # clone-mode byte is ever sent unless the user presses this).
+            self.read_version_btn = wx.Button(self, label=t("button.read_version"))
+            frame._tr_label(self.read_version_btn, "button.read_version")
+            self.read_version_btn.Bind(wx.EVT_BUTTON, frame.on_read_version)
+            sizer.Add(self.read_version_btn, 0,
+                      wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 6)
+
             sizer.AddStretchSpacer(1)
             self.SetSizer(sizer)
             frame._rtl_targets.append(self)
@@ -266,6 +283,7 @@ if wx is not None:
             frame.progress = self.progress
             frame.dryrun_btn = self.dryrun_btn
             frame.diag_btn = self.diag_btn
+            frame.read_version_btn = self.read_version_btn
 
 else:  # pragma: no cover - exercised only in wx-less test environments
     FirmwareColumn = None

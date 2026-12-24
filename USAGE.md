@@ -142,11 +142,18 @@ With the radio in bootloader mode (see below), click **Diagnostics** to test whe
 The app tracks firmware versions to help you avoid accidental same-version or downgrade flashes:
 
 - **Latest version display:** When you select a radio, the info line shows the latest known firmware version (fetched from the remote manifest on GitHub).
-- **Same-version warning:** If you try to flash the same version you last flashed, you'll get a confirmation prompt.
-- **Downgrade warning:** If you try to flash an older version than what was last flashed, you'll see a warning.
+- **Same-version check:** If the radio already has the version you selected, the app says so and defaults to Cancel. "Flash anyway" is there if you want to repair a misbehaving radio.
+- **Downgrade check:** If the selected version is older than the installed one, the app explains the risk (the vendor does not promise downgrades, settings may not load or may reset) and only continues after you tick "I understand" and press "Install older version". Cancel is the default. Backing up your settings with CHIRP or the vendor CPS first is recommended.
+- **Different numbering schemes:** Versions such as `1.25a` and `1.0.7` cannot be ordered, so the app tells you it cannot compare them and makes no older/newer claim.
 - **Post-flash log:** After a successful flash, the log shows whether you're on the latest version.
 
-Version information is parsed from firmware filenames (e.g., `BTECH_V0.53_260116.kdhx` is version 0.53). The KDH bootloader protocol does not support reading the current firmware version from the radio, so version tracking relies on what this tool has flashed.
+Version information is parsed from firmware filenames (e.g., `BTECH_V0.53_260116.kdhx` is version 0.53).
+
+**Where the installed version comes from** (best first): a version read from the radio, a version you typed, then the app's own record of its last flash. The KDH bootloader cannot report a version, so if nothing is known the app asks you to type the version shown on the radio (optional; Skip is fine). On the BF-F8HP Pro open Menu > Radio Info; for other radios check the menu or manual. A typed version is remembered per radio and replaced by the flashed version after a successful flash. To change it without flashing, select the radio and use the Read version button on a radio without a read method.
+
+**Read version (experimental).** For the RT-470 and A36plus the Flash column's "Read version (experimental)" button sends read-only queries to the radio while it is switched on normally (not in bootloader mode), then leaves programming mode. The method follows CHIRP's drivers and has not been confirmed on real hardware, so it may find nothing and results are labelled unconfirmed. If the radio shows a PROGRAM screen afterwards, power-cycle it. The app never reads the radio unless you press this button. On other radios, including the BF-F8HP Pro and UV-25 Pro, the button asks you to type the version instead.
+
+**Installing an older version.** "Install older version..." (below the Download button) lists older releases from the manifest, each downloaded and checked against a pinned SHA-256, and lets you choose a file from disk. Flashing it always goes through the downgrade confirmation. Hardware-variant checks still apply.
 
 ## Bootloader Mode Quick Reference
 
