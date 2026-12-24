@@ -70,7 +70,8 @@ while :; do
     [ "$d" = "/" ] && break
     d="$(dirname -- "$d")"
 done
-chmod 700 -- "$dest"
+# $dest is absolute (pwd -P), so it cannot look like an option; BSD chmod rejects "--" after the mode.
+chmod 700 "$dest"
 for f in main.key main.pub backup.key backup.pub; do
     [ -e "$dest/$f" ] && refuse "$dest/$f already exists; refusing to overwrite keys"
 done
