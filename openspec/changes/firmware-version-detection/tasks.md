@@ -14,5 +14,7 @@
 - [ ] 10. (implemented: chooser, confirmation with checkbox, default Cancel; manual accessibility pass on a display pending) Rollback chooser and confirmation dialog; accessibility pass (keyboard, focus, text-only state)
 - [x] 11. Translation keys in all eight catalogs
 - [x] 12. README, USAGE, CHANGELOG, VERSION
+- [x] 15. Adversarial safety review: Baofeng clone_block entries set to `none` (CHIRP mismatch); user-entered versions validated
+- [ ] 16. Design a UV-17Pro family read from `baofeng_uv17Pro.py` (R frames, SEND! frame, encryption) and capture it on hardware before shipping any Baofeng read
 - [ ] 13. Flip `version_read_verified` per radio after hardware capture
 - [ ] 14. `openspec validate firmware-version-detection --strict`; archive when done

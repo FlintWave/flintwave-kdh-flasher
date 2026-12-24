@@ -146,6 +146,12 @@ class FlashController:
             self.frame, radio_name, t(rv.screen_hint_key(radio)), remembered)
         if not text:
             return None
+        clean = rv.clean_user_version(text)
+        if clean is None:
+            # Unparseable entry: not stored, treated as unknown (today's flow).
+            self.log_msg(t("log.version_entry_invalid").format(version=text))
+            return None
+        text = clean
         try:
             fm.set_user_version(radio["id"], text)
         except Exception:

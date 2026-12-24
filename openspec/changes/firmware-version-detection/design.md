@@ -16,8 +16,13 @@ valid and older app versions ignore them.
 - `version_screen_hint`: translation key naming the on-radio instructions
   (`bf-f8hp-pro`: Menu > Radio Info). Absent means the generic wording.
 
-Initial data: BF-F8HP Pro NRF/NRFB and UV-25 `clone_block`, RT-470 and A36plus
-`clone_ident`, all `verified: false`; everything else `none`. Fingerprint tables
+Initial data: RT-470 and A36plus `clone_ident`, `verified: false`; everything
+else `none`. Review against current CHIRP (2026-12-24) found the UV-17Pro family
+(BF-F8HP Pro, UV-25) does not use the UV-5R `0x1E80`/`0x1EC0` `S` block reads
+(`baofeng_common.py`); it reads with `R` frames, needs a model-specific `SEND!`
+frame, and its F8HP Pro `M` reply is 6 bytes. Those radios ship `none` until a
+read is designed from that driver and captured on hardware. `clone_block` stays
+in code, covered by a test fixture only. Fingerprint tables
 live in `radios.json` so contributors can extend them by PR; the CHIRP comment
 values from the proposal seed the first entries, with the source noted.
 

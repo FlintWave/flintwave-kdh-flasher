@@ -307,5 +307,6 @@
   "log.version_reading": "Installierte Version wird auf {port} gelesen (experimentell, nur lesend)…",
   "log.version_read_result": "Installierte Version von {radio}: {version} (vom Funkgerät gelesen, unbestätigt)",
   "log.version_read_none": "Es konnte keine Version gelesen werden. Zeigt das Funkgerät einen PROGRAM-Bildschirm, schalten Sie es aus und wieder ein.",
-  "log.version_saved": "{version} wurde als installierte Version von {radio} gespeichert."
+  "log.version_saved": "{version} wurde als installierte Version von {radio} gespeichert.",
+  "log.version_entry_invalid": "\"{version}\" wurde ignoriert: keine Versionsnummer wie 0.53 oder 2.13A."
 }

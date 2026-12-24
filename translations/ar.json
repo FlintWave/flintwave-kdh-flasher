@@ -308,5 +308,6 @@
   "log.version_reading": "جارٍ قراءة الإصدار المثبّت على {port} (تجريبي، للقراءة فقط)…",
   "log.version_read_result": "الإصدار المثبّت على {radio}: {version} (مقروء من الجهاز، غير مؤكد)",
   "log.version_read_none": "تعذّرت قراءة أي إصدار. إذا ظهرت شاشة PROGRAM على الجهاز فأطفئه ثم شغّله من جديد.",
-  "log.version_saved": "تم تذكّر {version} كإصدار مثبّت على {radio}."
+  "log.version_saved": "تم تذكّر {version} كإصدار مثبّت على {radio}.",
+  "log.version_entry_invalid": "تم تجاهل \"{version}\": ليس رقم إصدار مثل 0.53 أو 2.13A."
 }

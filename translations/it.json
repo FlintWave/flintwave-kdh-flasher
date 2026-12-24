@@ -307,5 +307,6 @@
   "log.version_reading": "Lettura della versione installata su {port} (sperimentale, sola lettura)…",
   "log.version_read_result": "Versione installata di {radio}: {version} (letta dalla radio, non confermata)",
   "log.version_read_none": "Impossibile leggere una versione. Se la radio mostra una schermata PROGRAM, spegnila e riaccendila.",
-  "log.version_saved": "{version} memorizzata come versione installata di {radio}."
+  "log.version_saved": "{version} memorizzata come versione installata di {radio}.",
+  "log.version_entry_invalid": "\"{version}\" ignorato: non è un numero di versione come 0.53 o 2.13A."
 }

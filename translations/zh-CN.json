@@ -307,5 +307,6 @@
   "log.version_reading": "正在 {port} 上读取已安装版本（实验性，只读）…",
   "log.version_read_result": "{radio} 的已安装版本：{version}（从对讲机读取，未确认）",
   "log.version_read_none": "无法读取版本。如果对讲机显示 PROGRAM 界面，请关机后重新开机。",
-  "log.version_saved": "已记住 {version} 为 {radio} 的已安装版本。"
+  "log.version_saved": "已记住 {version} 为 {radio} 的已安装版本。",
+  "log.version_entry_invalid": "已忽略“{version}”：不是 0.53 或 2.13A 这样的版本号。"
 }

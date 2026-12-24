@@ -3422,7 +3422,28 @@ class _FakeClock:
         return self.t
 
 
+# Test-only clone_block fixture. No shipped radio uses clone_block: CHIRP's
+# UV-17Pro family (BF-F8HP Pro, UV-25) does not use the UV-5R style
+# 0x1E80/0x1EC0 "S" reads, so those entries ship with version_read "none".
+# This keeps the generic clone_block code path covered.
+_SYNTH_BLOCK_RADIO = {
+    "id": "synthetic-block", "version_read": "clone_block",
+    "version_read_verified": False,
+    "clone": {
+        "magic": "PROGRAMBF5RTECHU", "baud": 115200,
+        "handshake": [{"send": "46", "reply_len": 16},
+                      {"send": "4D", "reply_len": 15}],
+        "block": {"read_cmd": "53", "reply_hdr": "58", "size": 64,
+                  "dummy_addr": "0x1E80", "addr": "0x1EC0",
+                  "offset": 48, "length": 14},
+        "exit": "45",
+    },
+}
+
+
 def _radio_entry(rid):
+    if rid == "synthetic-block":
+        return json.loads(json.dumps(_SYNTH_BLOCK_RADIO))
     with open(os.path.join(os.path.dirname(__file__), "radios.json")) as f:
         return next(r for r in json.load(f)["radios"] if r["id"] == rid)
 
@@ -3447,7 +3468,8 @@ class TestVersionReadCapabilities(unittest.TestCase):
     def test_expected_radios_declare_methods(self):
         got = {r["id"]: r.get("version_read", "none") for r in self.radios}
         for rid in ("bf-f8hp-pro", "bf-f8hp-pro-nrfb", "uv-25-pro"):
-            self.assertEqual(got[rid], "clone_block")
+            self.assertEqual(got[rid], "none")
+            self.assertNotIn("clone", _radio_entry(rid))
         for rid in ("rt-470", "a36plus"):
             self.assertEqual(got[rid], "clone_ident")
         for rid in ("rt-490", "rt-950-pro", "generic"):
@@ -3490,26 +3512,31 @@ class TestReadInstalledVersion(unittest.TestCase):
 
     def test_clone_block_reads_version(self):
         fake = self.mb.FakeCloneRadio.uv17pro(version=b"V0.53")
-        res = self._run("bf-f8hp-pro", fake)
+        res = self._run("synthetic-block", fake)
         self.assertEqual(res.version, "0.53")
         self.assertEqual(res.source, "radio")
         self.assertEqual(res.confidence, "read")
         self.assertTrue(res.unconfirmed)
         fake.assert_clean()
 
-    def test_clone_block_nrfb_and_uv25(self):
-        for rid, magic in (("bf-f8hp-pro-nrfb", b"PROGRAMBF5RTECHU"),
-                           ("uv-25-pro", b"PROGRAMBFNORMALU")):
-            fake = self.mb.FakeCloneRadio.uv17pro(magic=magic, version=b"0.23")
-            self.assertEqual(self._run(rid, fake).version, "0.23")
-            fake.assert_clean()
+    def test_clone_block_other_version(self):
+        fake = self.mb.FakeCloneRadio.uv17pro(version=b"0.23")
+        self.assertEqual(self._run("synthetic-block", fake).version, "0.23")
+        fake.assert_clean()
+
+    def test_baofeng_entries_never_touch_port(self):
+        # CHIRP does not confirm a clone_block read for these: nothing is sent.
+        for rid in ("bf-f8hp-pro", "bf-f8hp-pro-nrfb", "uv-25-pro"):
+            fake = self.mb.FakeCloneRadio.uv17pro()
+            self.assertIsNone(self._run(rid, fake), rid)
+            self.assertEqual(fake.writes, [], rid)
 
     def test_clone_block_non_version_field_is_unknown(self):
         fake = self.mb.FakeCloneRadio.uv17pro(version=b"\xff\xfe garbage")
-        self.assertIsNone(self._run("bf-f8hp-pro", fake))
+        self.assertIsNone(self._run("synthetic-block", fake))
         fake.assert_clean()
         fake = self.mb.FakeCloneRadio.uv17pro(version=b"")
-        self.assertIsNone(self._run("bf-f8hp-pro", fake))
+        self.assertIsNone(self._run("synthetic-block", fake))
         fake.assert_clean()
 
     def test_clone_ident_known_fingerprints(self):
@@ -3545,7 +3572,7 @@ class TestReadInstalledVersion(unittest.TestCase):
         fake.assert_clean()
         # truncated replies
         fake = self.mb.FakeCloneRadio.uv17pro(truncate_reply=3)
-        self.assertIsNone(self._run("bf-f8hp-pro", fake))
+        self.assertIsNone(self._run("synthetic-block", fake))
         fake.assert_clean()
 
     def test_attempts_capped_at_three(self):
@@ -3566,7 +3593,7 @@ class TestReadInstalledVersion(unittest.TestCase):
 
     def test_unverified_method_never_touches_port_by_default(self):
         fake = self.mb.FakeCloneRadio.uv17pro()
-        radio = dict(_radio_entry("bf-f8hp-pro"))
+        radio = dict(_radio_entry("synthetic-block"))
         self.assertIsNone(self.rv.read_installed_version(
             radio, "/dev/fake", io=fake, sleep=self.nosleep))
         self.assertEqual(fake.writes, [])
@@ -3589,7 +3616,7 @@ class TestReadInstalledVersion(unittest.TestCase):
 
     def test_verified_flag_enables_default_path(self):
         fake = self.mb.FakeCloneRadio.uv17pro(version=b"V0.44")
-        radio = dict(_radio_entry("bf-f8hp-pro"), version_read_verified=True)
+        radio = dict(_radio_entry("synthetic-block"), version_read_verified=True)
         res = self.rv.read_installed_version(
             radio, "/dev/fake", io=fake, sleep=self.nosleep)
         self.assertEqual(res.version, "0.44")
@@ -3620,7 +3647,7 @@ class TestReadInstalledVersion(unittest.TestCase):
                 raise OSError("cable pulled")
             return real_read(n)
         fake.read = boom
-        self.assertIsNone(self._run("bf-f8hp-pro", fake))
+        self.assertIsNone(self._run("synthetic-block", fake))
         fake.assert_clean()
 
     def test_permission_error_propagates_after_exit(self):
@@ -3648,7 +3675,7 @@ class TestReadOnlyAllowList(unittest.TestCase):
         return spec, fake, self.rv.GuardedPort(fake, spec.allowed_writes())
 
     def test_exact_allow_list_uv17pro(self):
-        spec = self.rv.CloneSpec.from_radio(_radio_entry("bf-f8hp-pro"))
+        spec = self.rv.CloneSpec.from_radio(_radio_entry("synthetic-block"))
         self.assertEqual(spec.allowed_writes(), frozenset({
             b"PROGRAMBF5RTECHU", b"\x46", b"\x4d", b"E", b"\x06",
             b"S\x1e\xc0\x40", b"S\x1e\x80\x40"}))
@@ -3661,7 +3688,7 @@ class TestReadOnlyAllowList(unittest.TestCase):
                              frozenset({magic, b"\x46", b"E"}))
 
     def test_write_commands_raise_before_reaching_port(self):
-        _, fake, guard = self._guard("bf-f8hp-pro")
+        _, fake, guard = self._guard("synthetic-block")
         bad = [b"W\x1e\xc0\x40" + bytes(64),      # write-block frame
                b"S\x00\x00\x40",                  # read of an unlisted address
                b"S\x1e\xc0\x41",                  # right address, wrong size
@@ -3677,7 +3704,7 @@ class TestReadOnlyAllowList(unittest.TestCase):
         import flash_firmware as fwm
         frames = [fwm.build_packet(fwm.CMD_HANDSHAKE, 0, b"BOOTLOADER"),
                   fwm.build_packet(fwm.CMD_INTO_BOOT, 0)]
-        for rid in ("bf-f8hp-pro", "uv-25-pro", "rt-470", "a36plus"):
+        for rid in ("synthetic-block", "rt-470", "a36plus"):
             allowed = self.rv.CloneSpec.from_radio(_radio_entry(rid)).allowed_writes()
             for fr in frames:
                 self.assertNotIn(fr, allowed)
@@ -3715,6 +3742,18 @@ class TestReadOnlyAllowList(unittest.TestCase):
         with self.assertRaises(AssertionError):
             fake.write(b"W")
         self.assertEqual(fake.violations, [b"W"])
+
+
+class TestCleanUserVersion(unittest.TestCase):
+    """User-typed installed versions are validated before use."""
+
+    def test_valid_and_invalid(self):
+        import radio_version as rv
+        self.assertEqual(rv.clean_user_version("  0.53 "), "0.53")
+        self.assertEqual(rv.clean_user_version("V2.13A"), "V2.13A")
+        for bad in ("", "   ", "abc", "0.53{x}", "{0}", "1", "1.2.3.4",
+                    None, 53, "0." + "1" * 40):
+            self.assertIsNone(rv.clean_user_version(bad), bad)
 
 
 class TestVersionPolicy(unittest.TestCase):

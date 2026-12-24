@@ -281,5 +281,6 @@
   "log.version_reading": "Reading installed version on {port} (experimental, read-only)…",
   "log.version_read_result": "Installed version of {radio}: {version} (read from the radio, unconfirmed)",
   "log.version_read_none": "No version could be read. If the radio shows a PROGRAM screen, power-cycle it.",
-  "log.version_saved": "Remembered {version} as the installed version of {radio}."
+  "log.version_saved": "Remembered {version} as the installed version of {radio}.",
+  "log.version_entry_invalid": "Ignored \"{version}\": not a version number such as 0.53 or 2.13A."
 }

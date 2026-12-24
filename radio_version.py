@@ -391,6 +391,17 @@ def resolve_installed(radio_id, from_radio=None):
     return None
 
 
+def clean_user_version(text):
+    """Validate a version the user typed. Returns it stripped, or None when
+    it is not a version firmware_version can parse (e.g. 0.53, V2.13A)."""
+    if not isinstance(text, str):
+        return None
+    text = text.strip()
+    if not text or len(text) > 16 or fv._part_count(text) is None:
+        return None
+    return text
+
+
 def decide(selected_version, installed):
     """Comparison policy: map (selected, installed) to a policy outcome.
 
