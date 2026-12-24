@@ -292,5 +292,7 @@
   "safety.close_while_flashing_body": "A flash is still writing to the radio. Closing now stops it part way and can leave the radio unable to start.\n\nWait until the Log says the flash is complete or has failed, then close the app.",
   "safety.git_update_title": "Update available",
   "safety.git_update_body": "A newer version of the app is available ({local} → {remote}). Update now? The app will run git pull and then restart.\n\nChoose No to keep this version; the update link stays in the status bar.",
-  "safety.scraped_newer": "A newer version may be available on radtels.com: v{version}. The Download button still uses the checked (hash-pinned) release. To try the newer one, download it yourself from {url} and choose it with Browse."
+  "safety.scraped_newer": "A newer version may be available on radtels.com: v{version}. The Download button still uses the checked (hash-pinned) release. To try the newer one, download it yourself from {url} and choose it with Browse.",
+  "safety.ports_busy_title": "Serial ports in use",
+  "safety.ports_busy_body": "The app is still checking the connected radios. Wait until the Status column stops showing \"Probing\", then try again."
 }

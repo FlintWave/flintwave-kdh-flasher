@@ -40,7 +40,7 @@ from gui_columns import (
 from gui_hints import HintPresenter, format_variant_prompt
 from gui_download import DownloadController
 from gui_flash import FlashController
-from gui_handset import HandsetController
+from gui_handset import HandsetController, PortGuard
 
 VERSION = "26.12.3"
 
@@ -92,6 +92,9 @@ class FlasherFrame(wx.Frame):
         self._perm_dialog_shown = False  # serial-permission dialog: once per session
         # Handset-column behavior (port discovery, probe, poll, selection) lives
         # in HandsetController; the frame exposes thin delegators below.
+        # One guard for every serial-port user (probe, flash, diagnostics,
+        # dry run, version read) so no two open ports at the same time.
+        self.port_guard = PortGuard()
         self.handset = HandsetController(self)
         # Instructions-panel presentation (hint state machine + per-radio info)
         # lives in HintPresenter; the frame exposes thin delegators below.

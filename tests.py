@@ -4359,5 +4359,96 @@ class TestRadtelScrapeNoticeOnly(unittest.TestCase):
         self.assertIn("radtels.com", f.logs[0])
 
 
+class TestSerialPortGuard(unittest.TestCase):
+    """Fix 6: probe and flash/diag/dry-run/read-version never overlap."""
+
+    def setUp(self):
+        import gui_handset
+        self.gh = gui_handset
+
+    def test_guard_is_exclusive_and_non_blocking(self):
+        g = self.gh.PortGuard()
+        self.assertTrue(g.try_acquire("probe"))
+        self.assertFalse(g.try_acquire("operation"))
+        self.assertEqual(g.owner, "probe")
+        g.release()
+        self.assertTrue(g.try_acquire("operation"))
+        g.release()
+        g.release()                       # extra release is harmless
+        self.assertFalse(g.busy())
+
+    def _handset(self, busy=False):
+        f = types.SimpleNamespace(_busy=busy, port_guard=self.gh.PortGuard())
+        hc = self.gh.HandsetController(f)
+        return f, hc
+
+    def test_poll_signature_committed_only_when_refresh_ran(self):
+        f, hc = self._handset(busy=True)
+        hc.poll_refresh(("/dev/ttyUSB0",))      # refresh skipped (busy)
+        self.assertIsNone(hc._poll_signature)
+        ran = []
+        hc.refresh_ports = lambda probe=False, preserve=False: (ran.append(1), True)[1]
+        hc.poll_refresh(("/dev/ttyUSB0",))
+        self.assertEqual(hc._poll_signature, ("/dev/ttyUSB0",))
+
+    def test_probe_skipped_while_operation_holds_ports(self):
+        f, hc = self._handset()
+        started = []
+        saved_enum = self.gh.enumerate_serial_ports
+        saved_wx, saved_thread = self.gh.wx, self.gh.threading.Thread
+        self.gh.enumerate_serial_ports = lambda: [{
+            "device": "/dev/ttyUSB0", "cable": "PC03", "status": "status.unknown",
+            "progress": "", "is_pc03": False}]
+        self.gh.wx = types.SimpleNamespace(CallAfter=lambda *a, **k: None)
+        self.gh.threading.Thread = lambda target, daemon: types.SimpleNamespace(
+            start=lambda: started.append(target))
+        lst = types.SimpleNamespace(
+            GetItemCount=lambda: 0, DeleteAllItems=lambda: None,
+            InsertItem=lambda i, s: 0, SetItem=lambda *a: None)
+        f.handset_list = lst
+        f._handset_checkboxes_supported = True
+        f.handset_summary = types.SimpleNamespace(SetLabel=lambda s: None)
+        f.refresh_btn = types.SimpleNamespace(Disable=lambda: None)
+        f._check_serial_permissions = lambda devs: None
+        try:
+            self.assertTrue(f.port_guard.try_acquire("operation"))
+            self.assertTrue(hc.refresh_ports(probe=True))
+            self.assertEqual(started, [])          # probe skipped
+            self.assertFalse(hc._probing)
+            f.port_guard.release()
+            hc.refresh_ports(probe=True)
+            self.assertEqual(len(started), 1)      # probe ran, holds the guard
+            self.assertEqual(f.port_guard.owner, "probe")
+        finally:
+            self.gh.enumerate_serial_ports = saved_enum
+            self.gh.wx, self.gh.threading.Thread = saved_wx, saved_thread
+            f.port_guard.release()
+
+    def test_operation_refused_while_probing(self):
+        try:
+            import gui_flash
+            import i18n
+        except ImportError:
+            self.skipTest("gui_flash not importable (needs wx)")
+        i18n.load_bundled_en()
+        shown = []
+        saved = gui_flash.wx
+        gui_flash.wx = types.SimpleNamespace(
+            MessageBox=lambda *a: shown.append(a), OK=1, ICON_INFORMATION=2)
+        try:
+            f = types.SimpleNamespace(port_guard=self.gh.PortGuard())
+            ctrl = gui_flash.FlashController(f)
+            f.port_guard.try_acquire("probe")
+            self.assertFalse(ctrl.acquire_ports())
+            self.assertEqual(len(shown), 1)
+            f.port_guard.release()
+            self.assertTrue(ctrl.acquire_ports())
+            self.assertEqual(f.port_guard.owner, "operation")
+            ctrl.release_ports()
+            self.assertFalse(f.port_guard.busy())
+        finally:
+            gui_flash.wx = saved
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

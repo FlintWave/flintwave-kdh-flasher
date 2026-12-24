@@ -83,6 +83,33 @@ def poll_signature(ports):
     return tuple(sorted(p["device"] for p in ports))
 
 
+class PortGuard:
+    """One non-blocking lock shared by everything that opens serial ports.
+
+    The probe takes it in refresh_ports and releases it when the probe thread
+    ends; flash / diagnostics / dry run / version read take it before their
+    worker starts and release it in the worker's finally. try_acquire never
+    blocks the GUI thread: a busy guard means "refuse, try again"."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.owner = None
+
+    def try_acquire(self, owner):
+        if self._lock.acquire(blocking=False):
+            self.owner = owner
+            return True
+        return False
+
+    def release(self):
+        if self._lock.locked():
+            self.owner = None
+            self._lock.release()
+
+    def busy(self):
+        return self._lock.locked()
+
+
 class HandsetController:
     """Owns the handset port model and drives the handset ListCtrl."""
 
@@ -128,7 +155,7 @@ class HandsetController:
             # Don't reshape the list while flashing, or while a probe thread is
             # posting status updates keyed by row index — a rebuild here would
             # invalidate those indices and land results on the wrong rows.
-            return
+            return False
 
         previously_checked = set()
         if preserve_checks:
@@ -166,9 +193,14 @@ class HandsetController:
                          [e["device"] for e in new_ports])
 
         if probe and new_ports:
+            guard = getattr(frame, "port_guard", None)
+            if guard is not None and not guard.try_acquire("probe"):
+                # Another operation has the ports: skip this probe.
+                return True
             frame.refresh_btn.Disable()
             self._probing = True
             threading.Thread(target=self._probe_thread, daemon=True).start()
+        return True
 
     def _probe_thread(self):
         """Send the protocol-appropriate handshake to every listed port; update
@@ -208,6 +240,9 @@ class HandsetController:
             # Always clear the in-flight flag, even on an unexpected error, so
             # the port-poll loop isn't blocked from refreshing forever.
             self._probing = False
+            guard = getattr(frame, "port_guard", None)
+            if guard is not None:
+                guard.release()
         wx.CallAfter(frame.refresh_btn.Enable)
         if not permission_blocked:
             wx.CallAfter(lambda: frame._set_hint(frame._compute_hint_state()))
@@ -226,15 +261,22 @@ class HandsetController:
             try:
                 ports = enumerate_serial_ports()
                 signature = poll_signature(ports)
-                if signature != self._poll_signature:
-                    self._poll_signature = signature
-                    if not frame._busy:
-                        wx.CallAfter(self.refresh_ports, False, True)
+                # Commit the signature only once a refresh actually ran
+                # (poll_refresh), so a change seen while busy or probing is
+                # picked up on a later tick instead of being lost.
+                if signature != self._poll_signature and not frame._busy:
+                    wx.CallAfter(self.poll_refresh, signature)
             except Exception:
                 # Enumeration can fail transiently (a port vanishing mid-scan,
                 # a driver hiccup). Swallow it so the poll thread keeps running;
                 # the next tick re-scans.
                 pass
+
+    def poll_refresh(self, signature):
+        """GUI thread: refresh for a plug/unplug; commit the signature only
+        if the refresh ran."""
+        if self.refresh_ports(False, True):
+            self._poll_signature = signature
 
     # -- row / selection helpers ----------------------------------------- #
     def set_status(self, idx, status):
