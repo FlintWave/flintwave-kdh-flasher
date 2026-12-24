@@ -51,12 +51,17 @@ No two operations SHALL open serial ports at the same time.
 
 ### Requirement: Flashers SHALL fail cleanly on bad replies
 
-Flashers SHALL retry corrupted replies within the retry budget and SHALL raise a clear error when a reply is missing.
+Flashers SHALL retry corrupted replies to non-data commands within the retry budget, SHALL stop (never resend) when the reply to a firmware data chunk is corrupted, and SHALL raise a clear error when a reply is missing.
 
 #### Scenario: One corrupted KDH reply
 
-- **WHEN** one reply fails CRC
+- **WHEN** one reply to a handshake, package-count or end command fails CRC
 - **THEN** the command SHALL be retried and the flash SHALL succeed
+
+#### Scenario: Corrupted KDH reply to a data chunk
+
+- **WHEN** the reply to a firmware data chunk fails CRC
+- **THEN** the flash SHALL stop with an error and the chunk SHALL NOT be resent
 
 #### Scenario: Silent BTF radio
 

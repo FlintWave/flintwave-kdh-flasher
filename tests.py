@@ -2023,18 +2023,32 @@ class TestEndToEndFlashKDH(unittest.TestCase):
         self.assertEqual(len(engine.received_chunks), 3)
         self.assertEqual(engine.reassembled_firmware(), self._padded(firmware))
 
-    def test_one_corrupted_reply_is_retried(self):
-        # Fix 7: a reply with a bad CRC mid-stream is line noise; the flasher
-        # resends the chunk and the flash still completes with exact bytes.
+    def test_corrupted_chunk_reply_aborts_without_resend(self):
+        # Fix 7 (review): a bad-CRC reply to a data chunk means the radio most
+        # likely wrote it; whether a resend overwrites or appends is unknown,
+        # so the flash stops instead of resending that chunk.
         import contextlib, io
         firmware = self._firmware(4 * 1024)
         engine = self.mb.KDHBootloader(corrupt_reply_once={2})
         with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(RuntimeError) as cm:
+                self._flash(engine, firmware)
+        self.assertIn("not written twice", str(cm.exception))
+        self.assertFalse(engine.finished)
+        self.assertEqual(engine.commands_seen().count(fw.CMD_UPDATE), 3)
+        self.assertNotIn(fw.CMD_UPDATE_END, engine.commands_seen())
+
+    def test_corrupted_handshake_reply_is_retried(self):
+        # Non-data commands are safe to resend: one corrupted handshake reply
+        # is retried and the flash completes with exact bytes.
+        import contextlib, io
+        firmware = self._firmware(3 * 1024)
+        engine = self.mb.KDHBootloader(corrupt_handshake_once=True)
+        with contextlib.redirect_stdout(io.StringIO()):
             self._flash(engine, firmware)
         self.assertTrue(engine.finished)
-        self.assertEqual(len(engine.received_chunks), 4)
+        self.assertEqual(engine.commands_seen().count(fw.CMD_HANDSHAKE), 2)
         self.assertEqual(engine.reassembled_firmware(), self._padded(firmware))
-        self.assertEqual(engine.commands_seen().count(fw.CMD_UPDATE), 5)
 
     def test_persistent_corruption_fails_cleanly(self):
         import contextlib, io
@@ -3289,6 +3303,7 @@ class TestDownloadController(unittest.TestCase):
     def test_download_thread_scales_progress_and_completes(self):
         frame = self._stub_frame()
         dc = self._controller(frame)
+        dc.manifest = {}   # fetched already: no network in this test
         radio = {"id": "acme-x1", "name": "Acme X1",
                  "firmware_url": "https://example.com/fw.zip"}
 
@@ -3316,9 +3331,37 @@ class TestDownloadController(unittest.TestCase):
         self.assertFalse(frame._busy)
         self.assertEqual(frame.set_buttons_calls[-1], True)
 
+    def test_download_before_manifest_fetch_still_uses_hash_pin(self):
+        # Review: Download clicked before the startup manifest fetch finished
+        # must not skip the SHA-256 pin; the worker fetches the manifest.
+        frame = self._stub_frame()
+        dc = self._controller(frame)
+        self.assertIsNone(dc.manifest)
+        radio = {"id": "acme-x1", "name": "Acme X1",
+                 "firmware_url": "https://example.com/fw.zip"}
+        seen = {}
+
+        def fake_extract(radio_id, progress_callback=None, url_override=None,
+                         expected_sha256=None):
+            seen["sha"] = expected_sha256
+            return ("/tmp/acme.kdhx", None)
+
+        saved = self.gd.dl, self.gd.wx, self.gd.fm.fetch_manifest
+        try:
+            self.gd.dl = types.SimpleNamespace(download_and_extract=fake_extract)
+            self.gd.wx = self._FakeCallAfterWx
+            self.gd.fm.fetch_manifest = lambda force=False: {"acme-x1": {
+                "firmware_url": "https://example.com/fw.zip",
+                "firmware_sha256": "ab" * 32}}
+            dc.download_thread(radio, url="https://example.com/fw.zip")
+        finally:
+            self.gd.dl, self.gd.wx, self.gd.fm.fetch_manifest = saved
+        self.assertEqual(seen["sha"], "ab" * 32)
+
     def test_download_thread_marks_failure(self):
         frame = self._stub_frame()
         dc = self._controller(frame)
+        dc.manifest = {}
         radio = {"id": "acme-x1", "name": "Acme X1",
                  "firmware_url": "https://example.com/fw.zip",
                  "firmware_page": "https://example.com/page"}
@@ -4505,6 +4548,43 @@ class TestSerialPortGuard(unittest.TestCase):
             self.assertFalse(f.port_guard.busy())
         finally:
             gui_flash.wx = saved
+
+
+class TestFlashReviewFixes(unittest.TestCase):
+    """Review of flash-safety-fixes: guard not leaked, variant not guessed."""
+
+    def setUp(self):
+        try:
+            import gui_flash
+        except ImportError:
+            self.skipTest("gui_flash not importable (needs wx)")
+        import gui_handset
+        self.gf, self.gh = gui_flash, gui_handset
+
+    def test_unresolved_variant_detected(self):
+        f = types.SimpleNamespace(_selected_row=lambda: {"kind": "group"})
+        self.assertTrue(self.gf.unresolved_variant(f))
+        f._selected_row = lambda: {"kind": "radio"}
+        self.assertFalse(self.gf.unresolved_variant(f))
+        f._selected_row = lambda: None
+        self.assertFalse(self.gf.unresolved_variant(f))
+        self.assertFalse(self.gf.unresolved_variant(types.SimpleNamespace()))
+
+    def test_job_failure_does_not_leave_ports_guarded(self):
+        f = types.SimpleNamespace(
+            _busy=False, port_guard=self.gh.PortGuard(),
+            file_path=types.SimpleNamespace(GetValue=lambda: "/tmp/x.kdhx"),
+            log=types.SimpleNamespace(Clear=lambda: None),
+            progress=types.SimpleNamespace(SetValue=lambda v: None))
+        ctrl = self.gf.FlashController(f)
+
+        def boom(*a, **k):
+            raise RuntimeError("selection vanished")
+        ctrl.make_job = boom
+        with self.assertRaises(RuntimeError):
+            ctrl.on_dry_run(None)
+        self.assertFalse(f.port_guard.busy())
+        self.assertFalse(f._busy)
 
 
 class TestSafetyTranslations(unittest.TestCase):

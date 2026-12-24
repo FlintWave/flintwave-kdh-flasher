@@ -320,5 +320,6 @@
   "safety.git_update_body": "应用有新版本可用（{local} → {remote}）。现在更新吗？应用将运行 git pull 然后重启。\n\n选择“否”保留当前版本；更新链接会保留在状态栏中。",
   "safety.scraped_newer": "radtels.com 上可能有更新的版本：v{version}。“下载”按钮仍使用已校验（固定哈希）的版本。如需尝试新版本，请自行从 {url} 下载，然后用“浏览”选择。",
   "safety.ports_busy_title": "串口正在使用",
-  "safety.ports_busy_body": "应用仍在检测已连接的电台。请等待“状态”列不再显示“探测中…”后再试。"
+  "safety.ports_busy_body": "应用仍在检测已连接的电台。请等待“状态”列不再显示“探测中…”后再试。",
+  "safety.variant_unresolved_body": "此电台有多个硬件版本，需要不同的固件。请先回答电台选择框下方的硬件版本问题，以便应用根据您的版本检查文件。"
 }

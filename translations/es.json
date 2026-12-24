@@ -320,5 +320,6 @@
   "safety.git_update_body": "Hay una versión más reciente de la aplicación ({local} → {remote}). ¿Actualizar ahora? La aplicación ejecutará git pull y se reiniciará.\n\nElija No para conservar esta versión; el enlace de actualización sigue en la barra de estado.",
   "safety.scraped_newer": "Puede haber una versión más reciente en radtels.com: v{version}. El botón Descargar sigue usando la versión verificada (con hash fijado). Para probar la nueva, descárguela usted mismo desde {url} y elíjala con Examinar.",
   "safety.ports_busy_title": "Puertos serie en uso",
-  "safety.ports_busy_body": "La aplicación todavía está comprobando las radios conectadas. Espere a que la columna Estado deje de mostrar «Sondeando…» y vuelva a intentarlo."
+  "safety.ports_busy_body": "La aplicación todavía está comprobando las radios conectadas. Espere a que la columna Estado deje de mostrar «Sondeando…» y vuelva a intentarlo.",
+  "safety.variant_unresolved_body": "Esta radio existe en versiones de hardware que necesitan firmware distinto. Responda primero a la pregunta sobre la versión de hardware bajo el selector de radio, para que la aplicación pueda comprobar el archivo con su versión."
 }

@@ -79,6 +79,16 @@ FlashJob = namedtuple(
     "FlashJob", ["radio", "driver", "firmware_path", "ports", "latest_version"])
 
 
+def unresolved_variant(frame):
+    """True when the radio picker shows a variant family whose hardware
+    question is unanswered (or answered "not sure")."""
+    try:
+        row = frame._selected_row()
+    except Exception:
+        return False
+    return bool(row) and row.get("kind") != "radio"
+
+
 class FlashController:
     """Owns the flash / dry-run / diagnostics workers and their plumbing."""
 
@@ -297,6 +307,14 @@ class FlashController:
             return
 
         radio = frame._get_selected_radio()
+        if radio is None and unresolved_variant(frame):
+            # A variant family is picked but the hardware question is not
+            # answered: there is no radio to check the file against, and the
+            # variants take different firmware. Refuse instead of guessing.
+            wx.MessageBox(t("safety.variant_unresolved_body"),
+                          t("safety.file_mismatch_title"),
+                          wx.OK | wx.ICON_WARNING)
+            return
         if radio:
             keys = radio.get("bootloader_keys", t("fallback.bootloader_keys"))
             radio_name = radio.get("name", t("fallback.radio_name"))
@@ -380,6 +398,9 @@ class FlashController:
 
         frame.log.Clear()
         frame.progress.SetValue(0)
+        # Resolve the job before taking the guard so a failure here cannot
+        # leave the guard held and the app stuck "busy".
+        job = self.make_job(firmware_path, selected)
         if not self.acquire_ports():
             return
         frame._busy = True
@@ -388,7 +409,6 @@ class FlashController:
         self.set_buttons(False, now=True)
         frame._set_hint("flashing")
 
-        job = self.make_job(firmware_path, selected)
         if len(selected) == 1:
             threading.Thread(target=self.flash_thread, args=(job,),
                              daemon=True).start()
@@ -788,6 +808,7 @@ class FlashController:
 
         frame.log.Clear()
         frame.progress.SetValue(0)
+        job = self.make_job(firmware_path)
         if not self.acquire_ports():
             return
         frame._busy = True
@@ -795,7 +816,6 @@ class FlashController:
         frame._terminal_state = None
         self.set_buttons(False, now=True)
         frame._set_hint("dryrun")
-        job = self.make_job(firmware_path)
         threading.Thread(target=self.dryrun_thread, args=(job,), daemon=True).start()
 
     def dryrun_thread(self, job):

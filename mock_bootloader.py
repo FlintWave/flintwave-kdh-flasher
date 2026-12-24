@@ -194,8 +194,9 @@ class KDHBootloader:
       * ``chunk_fatal``       — ``(seq, code)`` returning a fatal error (0xE4)
                                 for that chunk on every attempt.
       * ``corrupt_reply_once`` — seq numbers whose first reply has a bad CRC
-                                (the chunk IS written; the flasher resends it).
+                                (the chunk IS written; the flasher must abort).
       * ``corrupt_all_replies`` — every reply has a bad CRC.
+      * ``corrupt_handshake_once`` — the first handshake reply has a bad CRC.
 
     A resend of the chunk just written (same seq, back to back) rewrites it
     instead of appending: the model assumes the radio writes by sequence
@@ -207,7 +208,8 @@ class KDHBootloader:
 
     def __init__(self, *, bad_handshake=False, chunk_nak_once=None,
                  chunk_fatal=None, corrupt_reply_once=None,
-                 corrupt_all_replies=False):
+                 corrupt_all_replies=False, corrupt_handshake_once=False):
+        self.corrupt_handshake_once = corrupt_handshake_once
         self.corrupt_reply_once = set(corrupt_reply_once or ())
         self.corrupt_all_replies = corrupt_all_replies
         self._corrupted = set()
@@ -245,7 +247,11 @@ class KDHBootloader:
         cmd, seed = packet[1], packet[2]
         corrupt = self.corrupt_all_replies or (
             cmd == _kdh.CMD_UPDATE and seed in self.corrupt_reply_once
-            and seed not in self._corrupted)
+            and seed not in self._corrupted) or (
+            cmd == _kdh.CMD_HANDSHAKE and self.corrupt_handshake_once
+            and "hs" not in self._corrupted)
+        if corrupt and cmd == _kdh.CMD_HANDSHAKE:
+            self._corrupted.add("hs")
         if corrupt and resp:
             if cmd == _kdh.CMD_UPDATE:
                 self._corrupted.add(seed)

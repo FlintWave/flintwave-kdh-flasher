@@ -23,7 +23,10 @@ unbootable, so each one is fixed with a test.
 6. One shared serial-port guard so probe, flash, diagnostics, dry run and
    version read never open ports at once; poll signature committed only when
    a refresh ran.
-7. KDH: a corrupted reply (CRC, length, trailer) is retried like a timeout.
+7. KDH: a corrupted reply (CRC, length, trailer) to a non-data command is
+   retried like a timeout; a corrupted reply to a data chunk stops the flash,
+   because the protocol does not show whether a resent chunk is rewritten in
+   place or appended.
 8. BTF: a missing reply raises a clear "no response at step X" error instead
    of a formatting crash.
 

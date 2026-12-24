@@ -320,5 +320,6 @@
   "safety.git_update_body": "Eine neuere Version der App ist verfügbar ({local} → {remote}). Jetzt aktualisieren? Die App führt git pull aus und startet dann neu.\n\nWählen Sie Nein, um diese Version zu behalten; der Update-Link bleibt in der Statusleiste.",
   "safety.scraped_newer": "Auf radtels.com ist möglicherweise eine neuere Version verfügbar: v{version}. Die Schaltfläche Herunterladen verwendet weiterhin die geprüfte Version (mit fester Prüfsumme). Um die neuere zu testen, laden Sie sie selbst von {url} herunter und wählen Sie sie mit Durchsuchen aus.",
   "safety.ports_busy_title": "Serielle Anschlüsse belegt",
-  "safety.ports_busy_body": "Die App prüft noch die angeschlossenen Funkgeräte. Warten Sie, bis die Statusspalte nicht mehr „Prüfe…“ anzeigt, und versuchen Sie es dann erneut."
+  "safety.ports_busy_body": "Die App prüft noch die angeschlossenen Funkgeräte. Warten Sie, bis die Statusspalte nicht mehr „Prüfe…“ anzeigt, und versuchen Sie es dann erneut.",
+  "safety.variant_unresolved_body": "Dieses Funkgerät gibt es in Hardware-Versionen, die unterschiedliche Firmware brauchen. Beantworten Sie zuerst die Frage zur Hardware-Version unter der Funkgeräteauswahl, damit die App die Datei mit Ihrer Version abgleichen kann."
 }

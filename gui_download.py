@@ -507,6 +507,17 @@ class DownloadController:
     def download_thread(self, radio, url=None, expected_sha256=None):
         frame = self.frame
         try:
+            if self.manifest is None:
+                # Download clicked before the startup manifest fetch finished:
+                # fetch it here (worker thread) so the hash pin is not skipped.
+                try:
+                    self.manifest = fm.fetch_manifest()
+                except Exception:
+                    self.manifest = None
+                info = fm.get_radio_firmware_info(radio["id"], self.manifest)
+                if info:
+                    url = info.get("firmware_url") or url
+                    expected_sha256 = info.get("firmware_sha256") or expected_sha256
             frame.log_msg(t("log.downloading_for").format(radio=radio['name']))
             frame.log_msg(t("log.url").format(url=url or radio.get('firmware_url', 'N/A')))
             frame.log_msg("")

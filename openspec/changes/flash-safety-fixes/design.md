@@ -27,5 +27,8 @@
   `read_response_polling`, flushes input and retries within `retries`.
 - **BTF missing reply**: `_require_reply(result, step)` raises `TimeoutError`.
 
-Resend after a corrupted ACK rewrites the same sequence number; the mock
-models that as idempotent. This needs a hardware check.
+Review change: a corrupted reply to CMD_UPDATE (data chunk) is not resent.
+The radio most likely wrote the chunk, and nothing in the code or protocol
+notes shows whether the bootloader places a chunk by its seed or appends, so
+the flash stops instead. Retries on timeouts (pre-existing) carry the same
+unknown and need a hardware check.
