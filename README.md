@@ -117,7 +117,7 @@ Radio definitions live in `radios.json`. Firmware URLs are also tracked in `firm
 - **Radio selector** with per-model bootloader instructions, connector type, tested status, and freeform notes from `radios.json`
 - **Firmware download** from manufacturer websites with version tracking
 - **Remote firmware manifest** — new firmware URLs published without app updates
-- **Version comparison** — warns before flashing same or older firmware
+- **Version comparison** — blocks same-version flashes by default and asks for explicit confirmation before a rollback; optional experimental read of the installed version on some radios (see USAGE)
 - **Inline handset list** — multi-select USB serial ports with `CMD_HANDSHAKE` probing; PC03 / FTDI / CH340 / Prolific / CP2102 cables auto-detected, hot-plug auto-refresh
 - **Batch flash** — check multiple handsets and flash them sequentially with per-port status and progress
 - **Dry run mode** — verify firmware files without touching the radio
