@@ -119,31 +119,53 @@ def fetch_manifest(force=False):
 def get_radio_firmware_info(radio_id, manifest=None):
     """Look up firmware info for a radio from the manifest.
 
-    For Radtel radios, also checks the manufacturer's page for newer
-    firmware (the page is scrapable, unlike Baofeng/BTECH).
+    A pure read of the manifest dict passed in (safe on the GUI thread: no
+    network). Downloads only ever use these hash-pinned entries; a newer
+    version scraped from radtels.com is a notice only (get_scraped_hint).
 
     Returns dict with keys: firmware_version, firmware_url, firmware_sha256,
-    release_notes. Returns None if radio not in manifest.
+    release_notes. Returns None if radio not in manifest (or no manifest).
     """
-    if manifest is None:
-        manifest = fetch_manifest()
+    return manifest.get(radio_id) if manifest else None
 
-    manifest_info = manifest.get(radio_id) if manifest else None
 
-    # For Radtel radios, try live scraping for a newer version
-    if radio_id in _RADTEL_SCRAPE_PATTERNS:
+# Radtel scrape results, filled by refresh_scraped_hints() on the background
+# manifest thread and only read on the GUI thread. A failed scrape is not
+# retried for SCRAPE_FAILURE_TTL seconds.
+SCRAPE_FAILURE_TTL = 3600
+_scraped_hints = {}       # radio_id -> scraped info dict
+_scrape_failed_at = {}    # radio_id -> time.time() of last failed scrape
+
+
+def refresh_scraped_hints(now=None):
+    """Scrape radtels.com for each Radtel radio (background thread only)."""
+    now = time.time() if now is None else now
+    for radio_id in _RADTEL_SCRAPE_PATTERNS:
+        failed = _scrape_failed_at.get(radio_id)
+        if failed is not None and now - failed < SCRAPE_FAILURE_TTL:
+            continue
         scraped = _scrape_radtel_firmware(radio_id)
         if scraped:
-            # Use scraped if manifest has no URL, or scraped version is newer
-            if not manifest_info or not manifest_info.get("firmware_url"):
-                return scraped
-            from firmware_version import compare_versions
-            scraped_ver = scraped.get("firmware_version", "")
-            manifest_ver = manifest_info.get("firmware_version", "")
-            if scraped_ver and manifest_ver and compare_versions(scraped_ver, manifest_ver) == 1:
-                return scraped
+            _scraped_hints[radio_id] = scraped
+            _scrape_failed_at.pop(radio_id, None)
+        else:
+            _scrape_failed_at[radio_id] = now
 
-    return manifest_info
+
+def get_scraped_hint(radio_id, manifest=None):
+    """Newer version seen on radtels.com than the pinned manifest entry, or
+    None. Pure read of the cache refresh_scraped_hints() fills."""
+    scraped = _scraped_hints.get(radio_id)
+    if not scraped or not scraped.get("firmware_version"):
+        return None
+    info = get_radio_firmware_info(radio_id, manifest)
+    pinned = (info or {}).get("firmware_version")
+    if not pinned:
+        return scraped["firmware_version"]
+    from firmware_version import compare_versions
+    if compare_versions(scraped["firmware_version"], pinned) == 1:
+        return scraped["firmware_version"]
+    return None
 
 
 RADTEL_DOWNLOAD_URL = "https://www.radtels.com/pages/software-download"
@@ -335,8 +357,7 @@ def get_older_versions(radio_id, manifest=None):
     """
     import functools
     from firmware_version import compare_versions
-    if manifest is None:
-        manifest = fetch_manifest()
+    # Pure read (called on the GUI thread): no manifest means no entries.
     info = manifest.get(radio_id) if manifest else None
     raw = info.get("older_versions") if isinstance(info, dict) else None
     if not isinstance(raw, list):

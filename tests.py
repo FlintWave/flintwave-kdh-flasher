@@ -4278,5 +4278,86 @@ class TestUpdateVerification(unittest.TestCase):
             self.assertIn(name, wf)
 
 
+class TestRadtelScrapeNoticeOnly(unittest.TestCase):
+    """Fix 5: a scraped radtels.com URL is never used for a download."""
+
+    def setUp(self):
+        import firmware_manifest as fm
+        self.fm = fm
+        self.saved = (dict(fm._scraped_hints), dict(fm._scrape_failed_at),
+                      fm._scrape_radtel_firmware)
+        fm._scraped_hints.clear()
+        fm._scrape_failed_at.clear()
+
+    def tearDown(self):
+        fm = self.fm
+        fm._scraped_hints.clear()
+        fm._scraped_hints.update(self.saved[0])
+        fm._scrape_failed_at.clear()
+        fm._scrape_failed_at.update(self.saved[1])
+        fm._scrape_radtel_firmware = self.saved[2]
+
+    def _manifest(self):
+        return {"rt-470": {"firmware_version": "1.25",
+                           "firmware_url": "https://cdn.shopify.com/pinned.rar",
+                           "firmware_sha256": "a" * 64}}
+
+    def test_newer_scrape_keeps_pinned_entry(self):
+        calls = []
+        self.fm._scrape_radtel_firmware = lambda rid: (calls.append(rid), {
+            "firmware_version": "1.30", "firmware_url": "https://cdn.shopify.com/new.rar",
+            "firmware_sha256": None})[1]
+        info = self.fm.get_radio_firmware_info("rt-470", self._manifest())
+        self.assertEqual(calls, [])          # GUI lookup never scrapes
+        self.fm.refresh_scraped_hints(now=1000)
+        info = self.fm.get_radio_firmware_info("rt-470", self._manifest())
+        self.assertEqual(info["firmware_url"], "https://cdn.shopify.com/pinned.rar")
+        self.assertEqual(info["firmware_sha256"], "a" * 64)
+        self.assertEqual(self.fm.get_scraped_hint("rt-470", self._manifest()), "1.30")
+
+    def test_older_scrape_gives_no_hint(self):
+        self.fm._scrape_radtel_firmware = lambda rid: {"firmware_version": "1.20"}
+        self.fm.refresh_scraped_hints(now=1000)
+        self.assertIsNone(self.fm.get_scraped_hint("rt-470", self._manifest()))
+
+    def test_failures_are_cached(self):
+        calls = []
+        self.fm._scrape_radtel_firmware = lambda rid: calls.append(rid)
+        self.fm.refresh_scraped_hints(now=1000)
+        n = len(calls)
+        self.assertGreater(n, 0)
+        self.fm.refresh_scraped_hints(now=1000 + 60)
+        self.assertEqual(len(calls), n)      # within TTL: not retried
+        self.fm.refresh_scraped_hints(now=1000 + self.fm.SCRAPE_FAILURE_TTL + 1)
+        self.assertEqual(len(calls), 2 * n)
+
+    def test_no_manifest_is_pure(self):
+        saved = self.fm.fetch_manifest
+        self.fm.fetch_manifest = lambda *a, **k: self.fail("network on lookup")
+        try:
+            self.assertIsNone(self.fm.get_radio_firmware_info("rt-470", None))
+            self.assertEqual(self.fm.get_older_versions("rt-470", None), [])
+        finally:
+            self.fm.fetch_manifest = saved
+
+    def test_gui_logs_hint_once(self):
+        try:
+            import gui_download
+            import i18n
+        except ImportError:
+            self.skipTest("gui_download not importable")
+        i18n.load_bundled_en()
+        self.fm._scraped_hints["rt-470"] = {"firmware_version": "1.30"}
+        f = types.SimpleNamespace(logs=[])
+        f.log_msg = f.logs.append
+        ctrl = gui_download.DownloadController(f)
+        ctrl.manifest = self._manifest()
+        ctrl._log_scraped_hint({"id": "rt-470"})
+        ctrl._log_scraped_hint({"id": "rt-470"})
+        self.assertEqual(len(f.logs), 1)
+        self.assertIn("1.30", f.logs[0])
+        self.assertIn("radtels.com", f.logs[0])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

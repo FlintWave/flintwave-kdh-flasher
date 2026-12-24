@@ -80,6 +80,7 @@ class DownloadController:
         # for. When the resolved radio changes, sync_file_to_radio clears the
         # file so a file meant for another radio/variant is never flashed.
         self._file_radio_id = None
+        self._scrape_hint_logged = set()   # radio ids already told about
 
         # Auto-updater state
         self._update_downloaded_path = None
@@ -93,6 +94,12 @@ class DownloadController:
     def fetch_manifest(self):
         try:
             self.manifest = fm.fetch_manifest()
+            try:
+                # Radtel scrape runs here, off the GUI thread; GUI lookups
+                # only read its cache.
+                fm.refresh_scraped_hints()
+            except Exception:
+                pass
             wx.CallAfter(self.update_radio_info)
         except Exception:
             pass
@@ -371,6 +378,21 @@ class DownloadController:
         version = manifest_ver
         return url, version
 
+    def _log_scraped_hint(self, radio):
+        """Once per radio per session: mention a newer radtels.com version.
+        Never downloaded automatically (no pinned SHA-256)."""
+        rid = radio.get("id")
+        if rid in self._scrape_hint_logged:
+            return
+        try:
+            newer = fm.get_scraped_hint(rid, self.manifest)
+        except Exception:
+            newer = None
+        if newer:
+            self._scrape_hint_logged.add(rid)
+            self.frame.log_msg(t("safety.scraped_newer").format(
+                version=newer, url=fm.RADTEL_DOWNLOAD_URL))
+
     def update_radio_info(self):
         """Refresh the Download button label/state for the selected radio.
 
@@ -390,6 +412,7 @@ class DownloadController:
 
         if radio:
             url, version = self.get_firmware_url_and_version(radio)
+            self._log_scraped_hint(radio)
             has_url = bool(url)
             if not frame._busy:
                 frame.download_btn.Enable(has_url)
