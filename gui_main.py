@@ -41,7 +41,7 @@ from gui_download import DownloadController
 from gui_flash import FlashController
 from gui_handset import HandsetController
 
-VERSION = "26.12.3"
+from version import VERSION
 
 FONT_SIZES = [9, 11, 12, 14, 16]
 

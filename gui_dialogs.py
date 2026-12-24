@@ -97,7 +97,7 @@ def _apply_direction(window):
 
 def show_about_dialog(frame):
     """Show the About dialog with version, links, and license."""
-    VERSION = "26.12.3"
+    from version import VERSION
 
     dlg = wx.Dialog(frame, title=t("dialog.about.title"), size=(440, 560),
                     style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)

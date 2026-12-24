@@ -17,10 +17,13 @@ Flow (see openspec/changes/verified-updates/design.md):
 4. Install only what the manifest vouches for:
    * AppImage / portable Windows .exe: download into a private temp folder,
      check size and SHA-256, stage next to the running binary, swap on
-     restart, keep the old binary as ``<name>.old`` and roll back if the new
-     one exits before it reports a successful start.
-   * git checkout: fast-forward the default branch to the signed tag commit
-     (never the branch head), and only on a clean checkout of that branch.
+     restart, keep the old binary as ``<name>.old`` until the new one has
+     started, and roll back if the new one exits before it reports a
+     successful start. A version that had to be rolled back is never
+     installed automatically again.
+   * git checkout: fetch the signed tag and check its commit; at restart,
+     fast-forward the default branch to that commit (never the branch
+     head), and only on a clean checkout of that branch.
    * Flatpak, deb/rpm, the Windows installer copy in a protected folder,
      macOS, or anything that fails a check: show the releases-page link.
 
@@ -34,6 +37,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -81,6 +85,14 @@ CHECK_INTERVAL_SECONDS = 24 * 60 * 60
 HEALTH_TIMEOUT_SECONDS = 45
 HEALTH_ENV = "FLINTWAVE_UPDATE_HEALTH"
 _TEMP_PREFIX = "flintwave-update-"
+# Whole-transfer limits on top of the per-read socket timeout, so a server
+# that trickles bytes cannot hold a check open for hours.
+SMALL_FETCH_DEADLINE_SECONDS = 60
+DOWNLOAD_DEADLINE_SECONDS = 30 * 60
+# Leftover temp files older than this are removed at startup.
+_STALE_TEMP_SECONDS = 24 * 60 * 60
+# The AppImage file name must start with this before it is replaced.
+APPIMAGE_NAME_PREFIX = "FlintWave-Flash"
 
 # ---------------------------------------------------------------------------
 # Update signing public keys (minisign format: the second line of the .pub
@@ -97,11 +109,14 @@ UPDATE_PUBLIC_KEYS = (
     "REPLACE_WITH_BACKUP_PUBLIC_KEY",
 )
 
-_TAG_RE = re.compile(r"^v(\d{2})\.(\d{2})\.(\d{1,4})$")
-_VERSION_RE = re.compile(r"^v?(\d{2})\.(\d{2})\.(\d{1,4})$")
-_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
-_ASSET_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}$")
+# All patterns are used with fullmatch() and re.ASCII: no trailing newline,
+# no non-ASCII digits, no leading zeros in the patch number.
+_TAG_RE = re.compile(r"v([0-9]{2})\.([0-9]{2})\.(0|[1-9][0-9]{0,3})", re.ASCII)
+_VERSION_RE = re.compile(r"v?([0-9]{2})\.([0-9]{2})\.(0|[1-9][0-9]{0,3})",
+                         re.ASCII)
+_SHA256_RE = re.compile(r"[0-9a-f]{64}", re.ASCII)
+_COMMIT_RE = re.compile(r"[0-9a-f]{40}", re.ASCII)
+_ASSET_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,200}", re.ASCII)
 
 _check_lock = threading.Lock()
 # Set by a successful binary prepare; consumed by apply_staged_update().
@@ -171,17 +186,17 @@ def get_current_executable():
 def get_local_version():
     """Get the VERSION string from the running code."""
     try:
-        from gui_main import VERSION
+        from version import VERSION
         return VERSION
     except Exception:
         pass
     try:
-        for gui_file in ("gui_main.py", "flash_firmware_gui.py"):
+        for gui_file in ("version.py", "gui_main.py", "flash_firmware_gui.py"):
             gui_path = os.path.join(REPO_DIR, gui_file)
             if os.path.exists(gui_path):
                 with open(gui_path) as f:
                     for line in f:
-                        m = re.match(r'^VERSION\s*=\s*"([^"]+)"', line)
+                        m = re.match(r'VERSION\s*=\s*"([^"]+)"', line, re.ASCII)
                         if m:
                             return m.group(1)
     except Exception:
@@ -219,7 +234,7 @@ def parse_version(text, tag=False):
     """
     if not isinstance(text, str):
         return None
-    m = (_TAG_RE if tag else _VERSION_RE).match(text)
+    m = (_TAG_RE if tag else _VERSION_RE).fullmatch(text)
     if not m:
         return None
     yy, mm, n = (int(g) for g in m.groups())
@@ -264,7 +279,11 @@ def _save_state(state):
 
 
 def get_settings():
-    """Return the updater settings: auto_update, last_check, highest_seen, pending."""
+    """Return the updater settings.
+
+    auto_update, last_check, highest_seen, pending, and failed (a version
+    that was installed, failed to start and was rolled back).
+    """
     try:
         raw = _load_state().get("updater", {})
     except Exception:
@@ -275,6 +294,7 @@ def get_settings():
     last = raw.get("last_check", 0)
     seen = raw.get("highest_seen")
     pending = raw.get("pending")
+    failed = raw.get("failed_version")
     return {
         "auto_update": auto if isinstance(auto, bool) else True,
         "last_check": (float(last) if isinstance(last, (int, float))
@@ -283,6 +303,8 @@ def get_settings():
         # A verified update was staged but not yet started (app closed
         # before restarting): the next start checks again even if throttled.
         "pending": pending if parse_version(pending) else None,
+        # Never installed automatically again; newer versions are.
+        "failed": failed if parse_version(failed) else None,
     }
 
 
@@ -333,11 +355,12 @@ def check_due(settings, now, manual=False):
     return now - last >= CHECK_INTERVAL_SECONDS
 
 
-def note_started():
+def note_started(cleanup=True):
     """Called by the GUI once its window is up.
 
     Records the running version as seen, and if this process was launched by
     an update swap, writes the health file the old process is waiting for.
+    Then removes what earlier updates left behind (on a background thread).
     """
     try:
         running = get_local_version()
@@ -349,34 +372,73 @@ def note_started():
     except Exception:
         pass
     path = os.environ.pop(HEALTH_ENV, None)
-    if not path:
-        return
+    updated = bool(path) and _write_health_file(path)
+    if cleanup:
+        # Right after an update the old process may still be running (and,
+        # on Windows, holding <binary>.old) for a moment: retry for a while.
+        threading.Thread(target=_cleanup_quietly,
+                         kwargs={"retries": 30 if updated else 0},
+                         daemon=True).start()
+
+
+def _write_health_file(path):
     parent = os.path.dirname(path)
     if (not os.path.isabs(path) or os.path.basename(path) != "started"
             or not os.path.basename(parent).startswith(_TEMP_PREFIX)
             or not os.path.isdir(parent)):
-        return
+        return False
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         os.close(fd)
+        return True
     except OSError:
-        pass
+        return False
+
+
+def _cleanup_quietly(retries=0):
+    try:
+        cleanup_leftovers(retries=retries)
+    except Exception as e:
+        _log(f"cleanup failed: {e}")
 
 
 # ---------------------------------------------------------------------------
 # HTTPS (redirects followed by hand so a redirect can never leave HTTPS)
 # ---------------------------------------------------------------------------
 
+def _new_session():
+    """A requests session that sends nothing but our two headers.
+
+    trust_env is off so requests never reads ~/.netrc (it would otherwise
+    attach an Authorization header for api.github.com or github.com) and
+    ignores REQUESTS_CA_BUNDLE. Proxy variables are still honoured, passed
+    per request by _proxies_for().
+    """
+    import requests
+    session = requests.Session()
+    session.trust_env = False
+    return session
+
+
+def _proxies_for(url):
+    try:
+        from requests.utils import get_environ_proxies
+        return get_environ_proxies(url) or {}
+    except Exception:
+        return {}
+
+
 def _open(url, accept, timeout, session=None):
     if session is None:
-        import requests as session
+        session = _new_session()
     for _ in range(6):
         if not isinstance(url, str) or not url.startswith("https://"):
             raise UpdateVerifyError(f"refusing non-HTTPS URL: {url!r}")
         resp = session.get(url, headers={"User-Agent": USER_AGENT,
                                          "Accept": accept},
                            stream=True, timeout=timeout,
-                           allow_redirects=False)
+                           allow_redirects=False, auth=None,
+                           proxies=_proxies_for(url))
         if resp.status_code in (301, 302, 303, 307, 308):
             location = resp.headers.get("Location", "")
             resp.close()
@@ -390,8 +452,10 @@ def _open(url, accept, timeout, session=None):
 
 
 def _fetch_bytes(url, max_bytes, accept="application/octet-stream",
-                 timeout=15, session=None):
+                 timeout=15, session=None,
+                 deadline=SMALL_FETCH_DEADLINE_SECONDS, clock=time.monotonic):
     """GET a small file over HTTPS, refusing anything over max_bytes."""
+    start = clock()
     resp = _open(url, accept, timeout, session)
     try:
         chunks, total = [], 0
@@ -399,6 +463,8 @@ def _fetch_bytes(url, max_bytes, accept="application/octet-stream",
             total += len(chunk)
             if total > max_bytes:
                 raise UpdateVerifyError(f"{url} is larger than {max_bytes} bytes")
+            if clock() - start > deadline:
+                raise UpdateVerifyError(f"{url} took longer than {deadline} s")
             chunks.append(chunk)
         return b"".join(chunks)
     finally:
@@ -406,7 +472,8 @@ def _fetch_bytes(url, max_bytes, accept="application/octet-stream",
 
 
 def _download_verified(url, dest_path, size, sha256, progress=None,
-                       session=None):
+                       session=None, deadline=DOWNLOAD_DEADLINE_SECONDS,
+                       clock=time.monotonic):
     """Stream url to a new file at dest_path; check size and SHA-256.
 
     Stops as soon as more than ``size`` bytes arrive. The file is created
@@ -418,6 +485,7 @@ def _download_verified(url, dest_path, size, sha256, progress=None,
         raise UpdateVerifyError(f"asset size {size!r} outside allowed range")
     digest = hashlib.sha256()
     received = 0
+    start = clock()
     fd = os.open(dest_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL
                  | getattr(os, "O_BINARY", 0), 0o600)
     try:
@@ -429,6 +497,9 @@ def _download_verified(url, dest_path, size, sha256, progress=None,
                     if received > size:
                         raise UpdateVerifyError(
                             "download is larger than the manifest says")
+                    if clock() - start > deadline:
+                        raise UpdateVerifyError(
+                            f"download took longer than {deadline} s")
                     digest.update(chunk)
                     out.write(chunk)
                     if progress:
@@ -481,23 +552,6 @@ def platform_asset_name():
     if sys.platform == "darwin":
         return ASSET_PATTERNS["macos_dmg"]
     return None
-
-
-def get_platform_asset_url(release_data):
-    """Pick the right download asset for this platform from a release dict.
-
-    Returns (asset_name, download_url, size_bytes) or (None, None, None).
-    """
-    if not release_data or "assets" not in release_data:
-        return None, None, None
-    target = platform_asset_name()
-    if target is None:
-        return None, None, None
-    assets = {a["name"]: a for a in release_data["assets"]}
-    asset = assets.get(target)
-    if not asset:
-        return None, None, None
-    return asset["name"], asset["browser_download_url"], asset.get("size", 0)
 
 
 # ---------------------------------------------------------------------------
@@ -596,13 +650,13 @@ def parse_manifest(data, tag):
             or parse_version(manifest.get("version")) != tag_version):
         raise UpdateVerifyError("manifest version does not match the release tag")
     if (not isinstance(manifest.get("commit"), str)
-            or not _COMMIT_RE.match(manifest["commit"])):
+            or not _COMMIT_RE.fullmatch(manifest["commit"])):
         raise UpdateVerifyError("manifest commit is not a full SHA-1")
     assets = manifest.get("assets")
     if not isinstance(assets, dict) or not assets:
         raise UpdateVerifyError("manifest lists no assets")
     for name, entry in assets.items():
-        if not _ASSET_NAME_RE.match(name):
+        if not isinstance(name, str) or not _ASSET_NAME_RE.fullmatch(name):
             raise UpdateVerifyError(f"bad asset name {name!r}")
         if not isinstance(entry, dict):
             raise UpdateVerifyError(f"bad entry for {name}")
@@ -610,7 +664,7 @@ def parse_manifest(data, tag):
         if (not isinstance(size, int) or isinstance(size, bool)
                 or not 0 < size <= MAX_ASSET_BYTES):
             raise UpdateVerifyError(f"bad size for {name}")
-        if not isinstance(sha, str) or not _SHA256_RE.match(sha):
+        if not isinstance(sha, str) or not _SHA256_RE.fullmatch(sha):
             raise UpdateVerifyError(f"bad sha256 for {name}")
     return manifest
 
@@ -650,11 +704,8 @@ def install_target():
     if is_flatpak() or not is_frozen():
         return None
     if sys.platform.startswith("linux"):
-        appimage = os.environ.get("APPIMAGE", "")
-        if not appimage or not os.path.isabs(appimage):
-            return None
-        path = os.path.realpath(appimage)
-        if not os.path.isfile(path) or not path.endswith(".AppImage"):
+        path = _appimage_path()
+        if path is None:
             return None
     elif sys.platform == "win32":
         path = os.path.abspath(sys.executable)
@@ -663,6 +714,31 @@ def install_target():
     else:
         return None
     if not os.access(path, os.W_OK) or not _dir_writable(os.path.dirname(path)):
+        return None
+    return path
+
+
+def _appimage_path():
+    """The AppImage this process runs from, or None.
+
+    $APPIMAGE is inherited by every child process, so a deb/rpm copy started
+    from another AppImage (a terminal, a launcher) would see that other
+    file. Trust it only if this process really runs from the mount named in
+    $APPDIR and the file is ours by name.
+    """
+    appimage = os.environ.get("APPIMAGE", "")
+    appdir = os.environ.get("APPDIR", "")
+    if not (appimage and appdir and os.path.isabs(appimage)
+            and os.path.isabs(appdir)):
+        return None
+    mount = os.path.realpath(appdir)
+    exe = os.path.realpath(sys.executable or "")
+    if mount in ("/", "") or not exe.startswith(mount.rstrip(os.sep) + os.sep):
+        return None
+    path = os.path.realpath(appimage)
+    name = os.path.basename(path)
+    if (not name.startswith(APPIMAGE_NAME_PREFIX) or not name.endswith(".AppImage")
+            or not os.path.isfile(path)):
         return None
     return path
 
@@ -710,9 +786,24 @@ def _check_and_prepare(manual, now, progress):
         return UpdateResult("disabled")
     if not check_due(settings, now, manual):
         return UpdateResult("throttled")
-    # "pending" is set again below if this check stages an update.
-    _update_settings(last_check=now, pending=None)
+    # Only the attempt time is stored up front. "pending" stays as it is
+    # until this check knows better, so a failed request does not lose a
+    # staged update.
+    _update_settings(last_check=now)
+    result = _check(settings, progress)
+    if (settings["pending"] and result.status in ("current", "link")
+            and result.reason not in _TRANSIENT_REASONS):
+        # The staged update is no longer the one to install.
+        _update_settings(pending=None)
+        _discard_staged_file()
+    return result
 
+
+# Reasons that may clear up by themselves; a staged update is kept.
+_TRANSIENT_REASONS = ("download",)
+
+
+def _check(settings, progress):
     running = parse_version(get_local_version())
     if running is None:
         return UpdateResult("error", reason="local_version")
@@ -729,6 +820,11 @@ def _check_and_prepare(manual, now, progress):
     version = version_str(remote)
     if not is_acceptable(remote, running, parse_version(settings["highest_seen"])):
         return UpdateResult("current", version=version)
+    failed = parse_version(settings["failed"])
+    if failed is not None and remote <= failed:
+        # Installed once, did not start, rolled back: never again
+        # automatically. A newer release is tried normally.
+        return UpdateResult("link", version, reason="failed_before")
 
     assets = release_assets(release)
     if MANIFEST_NAME not in assets or SIGNATURE_NAME not in assets:
@@ -764,9 +860,37 @@ def _check_and_prepare(manual, now, progress):
     return UpdateResult("link", version, reason=mode or "manual")
 
 
+def _mark_failed(version):
+    """Remember a version that did not start, so it is not retried."""
+    _update_settings(failed_version=version, pending=None)
+
+
 # ---------------------------------------------------------------------------
 # Binary installs
 # ---------------------------------------------------------------------------
+
+def _is_regular_file(path):
+    """True for a regular file; False for a symlink, folder or nothing."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _remove(path):
+    try:
+        if os.path.lexists(path):
+            os.remove(path)
+        return True
+    except OSError:
+        return False
+
+
+def _discard_staged_file():
+    target = install_target()
+    if target:
+        _remove(target + ".update")
+
 
 def _prepare_binary(manifest, assets, version, progress):
     global _staged
@@ -782,7 +906,8 @@ def _prepare_binary(manifest, assets, version, progress):
 
     staged = target + ".update"
     try:
-        reuse = os.path.isfile(staged) and sha256_file(staged) == entry["sha256"]
+        reuse = (_is_regular_file(staged)
+                 and sha256_file(staged) == entry["sha256"])
     except OSError:
         reuse = False
     if reuse:
@@ -790,7 +915,11 @@ def _prepare_binary(manifest, assets, version, progress):
         # it restarted. No need to download again.
         _staged = {"target": target, "staged": staged,
                    "sha256": entry["sha256"], "version": version}
+        _update_settings(pending=version)
         return UpdateResult("ready", version, kind="binary")
+    # Anything else there (an older staged release, a symlink, a partial
+    # copy) is no longer valid.
+    _remove(staged)
 
     tmpdir = tempfile.mkdtemp(prefix=_TEMP_PREFIX)
     try:
@@ -844,12 +973,25 @@ def _stage(src, target, sha256):
 
 
 def staged_version():
-    return _staged["version"] if _staged else None
+    if _staged:
+        return _staged["version"]
+    if _staged_git:
+        return _staged_git["version"]
+    return None
 
 
 def _child_env(health_file):
     env = dict(os.environ)
     env[HEALTH_ENV] = health_file
+    # PyInstaller >= 6.9 treats a child started from the same executable
+    # path with the parent's environment as one of its own worker
+    # processes and reuses the parent's unpacked _MEI folder, which the
+    # parent deletes when it exits. The new version must start as a fresh,
+    # independent application.
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    for key in list(env):
+        if key == "_MEIPASS2" or key.startswith("_PYI_"):
+            del env[key]
     # PyInstaller's bootloader rewrites LD_LIBRARY_PATH for its own process;
     # give the new binary the user's original value.
     if "LD_LIBRARY_PATH_ORIG" in env:
@@ -865,7 +1007,8 @@ def apply_staged_update(launcher=None, sleep=time.sleep,
 
     Returns True when the new version started (the caller should exit),
     False when nothing changed or the swap was rolled back (the caller keeps
-    running the old version).
+    running the old version). A version that was swapped in but did not
+    start is remembered and never installed automatically again.
     """
     global _staged
     if is_flatpak() or not _staged:
@@ -875,14 +1018,14 @@ def apply_staged_update(launcher=None, sleep=time.sleep,
     launcher = launcher or subprocess.Popen
 
     try:
+        if not _is_regular_file(staged):
+            raise UpdateVerifyError("staged file is missing or not a regular file")
         if sha256_file(staged) != info["sha256"]:
             raise UpdateVerifyError("staged file changed since it was verified")
     except Exception as e:
         _log(f"not applying update: {e}")
-        try:
-            os.unlink(staged)
-        except OSError:
-            pass
+        _remove(staged)
+        _update_settings(pending=None)
         return False
 
     backup = target + ".old"
@@ -905,6 +1048,8 @@ def apply_staged_update(launcher=None, sleep=time.sleep,
             os.replace(staged, target)
     except Exception as e:
         _log(f"swap failed: {e}")
+        _remove(staged)
+        _mark_failed(info["version"])
         return False
 
     health_dir = tempfile.mkdtemp(prefix=_TEMP_PREFIX)
@@ -928,6 +1073,7 @@ def apply_staged_update(launcher=None, sleep=time.sleep,
         os.replace(backup, target)
     except Exception as e:
         _log(f"rollback failed: {e}")
+    _mark_failed(info["version"])
     # This process is still the old version; keep running it.
     return False
 
@@ -943,6 +1089,59 @@ def _wait_healthy(proc, health_file, sleep, timeout):
         waited += 0.25
     # Still running but silent: it is up, just slow. Don't kill it.
     return proc.poll() is None or os.path.exists(health_file)
+
+
+def cleanup_leftovers(now=None, sleep=time.sleep, retries=0, tempdir=None):
+    """Remove files earlier updates left behind next to the binary.
+
+    * ``<binary>.old`` once this (new) version has started. On Windows the
+      old process may still hold it for a moment, so ``retries`` tries again
+      every two seconds.
+    * ``<binary>.update`` when no staged update is waiting.
+    * ``.flintwave-update-*`` staging files and ``flintwave-update-*`` temp
+      folders older than a day (a crash or power cut mid-download).
+    """
+    now = time.time() if now is None else now
+    target = install_target()
+    if target:
+        old = target + ".old"
+        for attempt in range(retries + 1):
+            if _remove(old):
+                break
+            if attempt < retries:
+                sleep(2)
+        # Not while a check may be staging one right now.
+        if (not get_settings()["pending"] and not _staged
+                and not _check_lock.locked()):
+            _remove(target + ".update")
+        _remove_stale(os.path.dirname(target), "." + _TEMP_PREFIX, now,
+                      folders=False)
+    _remove_stale(tempdir or tempfile.gettempdir(), _TEMP_PREFIX, now,
+                  folders=True)
+
+
+def _remove_stale(directory, prefix, now, folders):
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return
+    uid = os.getuid() if hasattr(os, "getuid") else None
+    for name in names:
+        if not name.startswith(prefix):
+            continue
+        path = os.path.join(directory, name)
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        if now - st.st_mtime < _STALE_TEMP_SECONDS:
+            continue
+        if uid is not None and st.st_uid != uid:
+            continue
+        if folders and stat.S_ISDIR(st.st_mode):
+            shutil.rmtree(path, ignore_errors=True)
+        elif not folders and stat.S_ISREG(st.st_mode):
+            _remove(path)
 
 
 def restart_app():
@@ -991,21 +1190,32 @@ def _get_update_branch():
 
 
 _CANDIDATE_REF = "refs/flintwave-updater/candidate"
+# Set by a successful git prepare; consumed by apply_git_update().
+_staged_git = None
 
 
-def _prepare_git(manifest, tag, version):
-    """Fast-forward the default branch to the signed tag's commit."""
-    if not _TAG_RE.match(tag or ""):
-        return UpdateResult("link", version, reason="git")
+def _git_checkout_state():
+    """Reason the checkout must be left alone, or None if it may move."""
     if not _verify_origin():
-        return UpdateResult("link", version, reason="git_origin")
+        return "git_origin"
     branch = _get_update_branch()
     head_ref = _git("symbolic-ref", "--short", "-q", "HEAD", timeout=5)
     if head_ref.returncode != 0 or head_ref.stdout.strip() != branch:
-        return UpdateResult("link", version, reason="git_branch")
+        return "git_branch"
     status = _git("status", "--porcelain", "--untracked-files=no", timeout=10)
     if status.returncode != 0 or status.stdout.strip():
-        return UpdateResult("link", version, reason="git_dirty")
+        return "git_dirty"
+    return None
+
+
+def _prepare_git(manifest, tag, version):
+    """Fetch the signed tag and check it; the fast-forward waits for restart."""
+    global _staged_git
+    if not isinstance(tag, str) or not _TAG_RE.fullmatch(tag):
+        return UpdateResult("link", version, reason="git")
+    reason = _git_checkout_state()
+    if reason:
+        return UpdateResult("link", version, reason=reason)
 
     # Fetch only the tag, into a private ref, so the user's own tags and
     # remote-tracking branches are left alone.
@@ -1029,8 +1239,34 @@ def _prepare_git(manifest, tag, version):
         return UpdateResult("current", version)  # already contains the release
     if _git("merge-base", "--is-ancestor", "HEAD", commit).returncode != 0:
         return UpdateResult("link", version, reason="git_diverged")
+    _staged_git = {"commit": commit, "version": version}
+    return UpdateResult("ready", version, kind="git")
+
+
+def apply_git_update():
+    """Fast-forward to the commit _prepare_git checked; True on success.
+
+    Runs at restart time, so the checkout only changes when the app is about
+    to re-launch. Every check is repeated, since the user may have edited or
+    switched branches since the update was found.
+    """
+    global _staged_git
+    info, _staged_git = _staged_git, None
+    if not info:
+        return False
+    commit = info["commit"]
+    if not _COMMIT_RE.fullmatch(commit):
+        return False
+    if _git_checkout_state():
+        return False
+    rev = _git("rev-parse", "--verify", "-q", _CANDIDATE_REF + "^{commit}",
+               timeout=5)
+    if rev.returncode != 0 or rev.stdout.strip() != commit:
+        return False
+    if _git("merge-base", "--is-ancestor", "HEAD", commit).returncode != 0:
+        return False
     merge = _git("merge", "--ff-only", commit, timeout=60)
     if merge.returncode != 0:
         _log(f"git fast-forward failed: {merge.stderr.strip()}")
-        return UpdateResult("link", version, reason="git_merge")
-    return UpdateResult("ready", version, kind="git")
+        return False
+    return True

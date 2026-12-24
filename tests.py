@@ -639,63 +639,7 @@ class TestUpdaterFlatpak(unittest.TestCase):
 
 
 class TestUpdaterAutoUpdate(unittest.TestCase):
-    """Test auto-updater platform asset selection and install helpers."""
-
-    def test_get_platform_asset_url_linux(self):
-        import updater
-        release = {"assets": [
-            {"name": "FlintWave-Flash-x86_64.AppImage",
-             "browser_download_url": "https://example.com/appimage",
-             "size": 50_000_000},
-            {"name": "FlintWave-Flash.exe",
-             "browser_download_url": "https://example.com/exe",
-             "size": 40_000_000},
-        ]}
-        orig = sys.platform
-        try:
-            sys.platform = "linux"
-            name, url, size = updater.get_platform_asset_url(release)
-            self.assertEqual(name, "FlintWave-Flash-x86_64.AppImage")
-            self.assertEqual(url, "https://example.com/appimage")
-            self.assertEqual(size, 50_000_000)
-        finally:
-            sys.platform = orig
-
-    def test_get_platform_asset_url_windows(self):
-        import updater
-        release = {"assets": [
-            {"name": "FlintWave-Flash-x86_64.AppImage",
-             "browser_download_url": "https://example.com/appimage",
-             "size": 50_000_000},
-            {"name": "FlintWave-Flash.exe",
-             "browser_download_url": "https://example.com/exe",
-             "size": 40_000_000},
-        ]}
-        orig = sys.platform
-        try:
-            sys.platform = "win32"
-            name, url, size = updater.get_platform_asset_url(release)
-            self.assertEqual(name, "FlintWave-Flash.exe")
-            self.assertEqual(url, "https://example.com/exe")
-        finally:
-            sys.platform = orig
-
-    def test_get_platform_asset_url_missing_asset(self):
-        import updater
-        release = {"assets": [
-            {"name": "SomeOtherFile.zip",
-             "browser_download_url": "https://example.com/zip",
-             "size": 100},
-        ]}
-        name, url, size = updater.get_platform_asset_url(release)
-        self.assertIsNone(name)
-        self.assertIsNone(url)
-        self.assertIsNone(size)
-
-    def test_get_platform_asset_url_no_release(self):
-        import updater
-        name, url, size = updater.get_platform_asset_url(None)
-        self.assertIsNone(name)
+    """Test auto-updater install helpers."""
 
     def test_asset_patterns_complete(self):
         import updater
@@ -729,7 +673,7 @@ class TestVersionConsistency(unittest.TestCase):
     def test_version_format(self):
         """Version should be in YY.MM.N format."""
         import re
-        gui_path = os.path.join(os.path.dirname(__file__), "flash_firmware_gui.py")
+        gui_path = os.path.join(os.path.dirname(__file__), "version.py")
         with open(gui_path) as f:
             content = f.read()
         matches = re.findall(r'VERSION\s*=\s*"(\d+\.\d+\.\d+)"', content)
@@ -4325,6 +4269,8 @@ class TestUpdaterSignature(_UpdaterHarness):
         import subprocess as _sp
         exe = _sh.which("minisign")
         if not exe:
+            if os.environ.get("FLINTWAVE_REQUIRE_MINISIGN") == "1":
+                self.fail("FLINTWAVE_REQUIRE_MINISIGN=1 but minisign is not on PATH")
             self.skipTest("minisign not installed")
         help_text = _sp.run([exe, "-h"], capture_output=True, text=True)
         ed = ["-E"] if " -E" in (help_text.stdout + help_text.stderr) else []
@@ -4335,7 +4281,9 @@ class TestUpdaterSignature(_UpdaterHarness):
             data_path = os.path.join(d, "update-manifest.json")
             with open(data_path, "wb") as f:
                 f.write(_upd_manifest())
-            _sp.run([exe, "-S", "-s", key, "-m", data_path, "-t", "interop"],
+            # Same flags as the release workflow's signing step.
+            _sp.run([exe, "-S", "-s", key, "-m", data_path,
+                     "-x", data_path + ".minisig", "-t", "interop"],
                     check=True, stdin=_sp.DEVNULL, capture_output=True)
             with open(pub) as f:
                 pub_line = f.read().splitlines()[1]
@@ -4576,10 +4524,10 @@ class TestUpdaterBinaryInstall(unittest.TestCase):
             for bad in ("relative/started", os.path.join(self.dir, "started"),
                         os.path.join(hdir, "other")):
                 os.environ[self.u.HEALTH_ENV] = bad
-                self.u.note_started()
+                self.u.note_started(cleanup=False)
                 self.assertFalse(os.path.exists(bad))
             os.environ[self.u.HEALTH_ENV] = good
-            self.u.note_started()
+            self.u.note_started(cleanup=False)
             self.assertTrue(os.path.exists(good))
             self.assertNotIn(self.u.HEALTH_ENV, os.environ)
         finally:
@@ -4594,14 +4542,29 @@ class TestUpdaterInstallTarget(unittest.TestCase):
         import updater
         self.u = updater
         self.saved = (updater.is_flatpak, updater.is_frozen, sys.platform,
-                      os.environ.get("APPIMAGE"))
+                      sys.executable, os.environ.get("APPIMAGE"),
+                      os.environ.get("APPDIR"))
 
     def tearDown(self):
-        self.u.is_flatpak, self.u.is_frozen, sys.platform, appimage = self.saved
-        if appimage is None:
-            os.environ.pop("APPIMAGE", None)
-        else:
-            os.environ["APPIMAGE"] = appimage
+        (self.u.is_flatpak, self.u.is_frozen, sys.platform, sys.executable,
+         appimage, appdir) = self.saved
+        for key, value in (("APPIMAGE", appimage), ("APPDIR", appdir)):
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _appimage_env(self, d, name="FlintWave-Flash-x86_64.AppImage"):
+        """A fake AppImage file plus a fake mount this process 'runs' from."""
+        app = os.path.join(d, name)
+        with open(app, "wb") as f:
+            f.write(b"x")
+        mount = os.path.join(d, ".mount_FlintW")
+        os.makedirs(os.path.join(mount, "usr", "bin"), exist_ok=True)
+        sys.executable = os.path.join(mount, "usr", "bin", "FlintWave-Flash")
+        os.environ["APPIMAGE"] = app
+        os.environ["APPDIR"] = mount
+        return app, mount
 
     @unittest.skipUnless(os.name == "posix", "AppImage paths are POSIX")
     def test_only_writable_appimage_is_a_target(self):
@@ -4609,17 +4572,39 @@ class TestUpdaterInstallTarget(unittest.TestCase):
         self.u.is_frozen = lambda: True
         sys.platform = "linux"
         os.environ.pop("APPIMAGE", None)
+        os.environ.pop("APPDIR", None)
         self.assertIsNone(self.u.install_target())   # deb/rpm: no $APPIMAGE
         with tempfile.TemporaryDirectory() as d:
-            app = os.path.join(d, "FlintWave-Flash-x86_64.AppImage")
-            with open(app, "wb") as f:
-                f.write(b"x")
-            os.environ["APPIMAGE"] = app
+            app, _mount = self._appimage_env(d)
             self.assertEqual(self.u.install_target(), os.path.realpath(app))
             os.environ["APPIMAGE"] = os.path.join(d, "missing.AppImage")
             self.assertIsNone(self.u.install_target())
             os.environ["APPIMAGE"] = "relative.AppImage"
             self.assertIsNone(self.u.install_target())
+
+    @unittest.skipUnless(os.name == "posix", "AppImage paths are POSIX")
+    def test_inherited_appimage_of_another_app_is_not_a_target(self):
+        """Reviewer probe: a deb/rpm copy started from another AppImage
+        (terminal, launcher) inherits that AppImage's $APPIMAGE/$APPDIR."""
+        self.u.is_flatpak = lambda: False
+        self.u.is_frozen = lambda: True
+        sys.platform = "linux"
+        with tempfile.TemporaryDirectory() as d:
+            _app, _mount = self._appimage_env(d, "SomeOtherEditor-x86_64.AppImage")
+            sys.executable = "/usr/bin/FlintWave-Flash"     # not in the mount
+            self.assertIsNone(self.u.install_target())
+            sys.executable = os.path.join(_mount, "usr", "bin", "FlintWave-Flash")
+            # Running from the mount, but the file is another app's.
+            self.assertIsNone(self.u.install_target())
+        with tempfile.TemporaryDirectory() as d:
+            app, _mount = self._appimage_env(d)
+            os.environ.pop("APPDIR")
+            self.assertIsNone(self.u.install_target())      # no $APPDIR
+            os.environ["APPDIR"] = "/"
+            self.assertIsNone(self.u.install_target())      # "/" is no mount
+            os.environ["APPDIR"] = _mount
+            sys.executable = "/usr/bin/FlintWave-Flash"
+            self.assertIsNone(self.u.install_target())      # deb copy
 
     def test_macos_never_self_installs(self):
         self.u.is_flatpak = lambda: False
@@ -4682,6 +4667,9 @@ class TestUpdaterGit(unittest.TestCase):
     def test_moves_to_signed_tag_commit_not_branch_head(self):
         r = self.u._prepare_git({"commit": self.tag_commit}, "v26.12.9", "26.12.9")
         self.assertEqual((r.status, r.kind), ("ready", "git"))
+        # The check only fetches; the checkout moves at restart.
+        self.assertEqual(self._head(), self.old)
+        self.assertTrue(self.u.apply_git_update())
         self.assertEqual(self._head(), self.tag_commit)
         self.assertNotEqual(self._head(), self.branch_head)
         self.assertEqual(self._run("symbolic-ref", "--short", "HEAD", cwd=self.clone),
@@ -4713,6 +4701,19 @@ class TestUpdaterGit(unittest.TestCase):
         self.u.EXPECTED_ORIGINS = {"https://github.com/FlintWave/flintwave-kdh-flasher.git"}
         r = self.u._prepare_git({"commit": self.tag_commit}, "v26.12.9", "26.12.9")
         self.assertEqual((r.status, r.reason), ("link", "git_origin"))
+
+    def test_edit_after_check_blocks_the_fast_forward(self):
+        r = self.u._prepare_git({"commit": self.tag_commit}, "v26.12.9", "26.12.9")
+        self.assertEqual(r.status, "ready")
+        with open(os.path.join(self.clone, "f.txt"), "w") as f:
+            f.write("edited after the check")
+        self.assertFalse(self.u.apply_git_update())
+        self.assertEqual(self._head(), self.old)
+
+    def test_apply_without_prepare_does_nothing(self):
+        self.u._staged_git = None
+        self.assertFalse(self.u.apply_git_update())
+        self.assertEqual(self._head(), self.old)
 
 
 @unittest.skipUnless(_have_cryptography(), "cryptography not installed")
@@ -4882,6 +4883,611 @@ class TestAboutUpdateStatusText(unittest.TestCase):
             self.assertTrue(text and "{" not in text, status)
         self.assertIn("26.12.9", gui_dialogs.update_status_text(
             updater.UpdateResult("ready", "26.12.9")))
+
+
+# ---------------------------------------------------------------------------
+# Review round 1 (verified-updates): child environment, AppImage trust,
+# failed releases, netrc, regexes, cleanup, deadlines, release tag gate,
+# key script.
+# ---------------------------------------------------------------------------
+
+class TestUpdaterChildEnv(unittest.TestCase):
+    def setUp(self):
+        import updater
+        self.u = updater
+        self.saved = dict(os.environ)
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self.saved)
+
+    def test_new_version_starts_as_a_fresh_pyinstaller_app(self):
+        os.environ["_MEIPASS2"] = "/tmp/_MEI123"
+        os.environ["_PYI_APPLICATION_HOME_DIR"] = "/tmp/_MEI123"
+        os.environ["_PYI_PARENT_PROCESS_LEVEL"] = "1"
+        os.environ["_PYI_ARCHIVE_FILE"] = "/x/FlintWave-Flash.exe"
+        os.environ["LD_LIBRARY_PATH_ORIG"] = "/usr/local/lib"
+        os.environ["LD_LIBRARY_PATH"] = "/tmp/_MEI123"
+        os.environ["KEEP_ME"] = "yes"
+        env = self.u._child_env("/tmp/flintwave-update-x/started")
+        self.assertEqual(env["PYINSTALLER_RESET_ENVIRONMENT"], "1")
+        self.assertFalse([k for k in env if k == "_MEIPASS2" or k.startswith("_PYI_")])
+        self.assertEqual(env["LD_LIBRARY_PATH"], "/usr/local/lib")
+        self.assertNotIn("LD_LIBRARY_PATH_ORIG", env)
+        self.assertEqual(env[self.u.HEALTH_ENV], "/tmp/flintwave-update-x/started")
+        self.assertEqual(env["KEEP_ME"], "yes")
+        # The parent's own environment is not changed.
+        self.assertEqual(os.environ["_PYI_PARENT_PROCESS_LEVEL"], "1")
+
+    def test_launcher_gets_the_reset_environment(self):
+        import hashlib
+        d = tempfile.mkdtemp()
+        try:
+            target = os.path.join(d, "FlintWave-Flash.exe")
+            with open(target, "wb") as f:
+                f.write(b"old")
+            with open(target + ".update", "wb") as f:
+                f.write(b"new")
+            saved = (self.u._staged, self.u.is_flatpak, self.u._update_settings)
+            self.u.is_flatpak = lambda: False
+            self.u._update_settings = lambda **kw: None
+            self.u._staged = {"target": target, "staged": target + ".update",
+                              "sha256": hashlib.sha256(b"new").hexdigest(),
+                              "version": "26.12.9"}
+            os.environ["_PYI_PARENT_PROCESS_LEVEL"] = "1"
+            seen = {}
+
+            class P:
+                def poll(self):
+                    return None
+
+            def launcher(args, env, close_fds):
+                seen.update(env)
+                open(env[self.u.HEALTH_ENV], "w").close()
+                return P()
+            try:
+                self.assertTrue(self.u.apply_staged_update(launcher=launcher,
+                                                           sleep=lambda s: None))
+            finally:
+                self.u._staged, self.u.is_flatpak, self.u._update_settings = saved
+            self.assertEqual(seen.get("PYINSTALLER_RESET_ENVIRONMENT"), "1")
+            self.assertNotIn("_PYI_PARENT_PROCESS_LEVEL", seen)
+        finally:
+            import shutil as _sh
+            _sh.rmtree(d, ignore_errors=True)
+
+
+class TestUpdaterStrictPatterns(unittest.TestCase):
+    """Reviewer probe ver.py: trailing newline, non-ASCII digits, padding."""
+
+    def test_versions_and_tags(self):
+        import updater
+        bad = ["v26.12.9\n", "v\u0662\u0666.\u0661\u0662.\u0669", "v26.12.0010",
+               "v26.12.09", " v26.12.9", "v26.12.9 ", "v26.12.9\r\n"]
+        for text in bad:
+            self.assertIsNone(updater.parse_version(text, tag=True), repr(text))
+            self.assertIsNone(updater.parse_version(text.lstrip("v")), repr(text))
+        self.assertEqual(updater.parse_version("v26.12.0", tag=True), (26, 12, 0))
+        self.assertEqual(updater.parse_version("v26.12.10", tag=True), (26, 12, 10))
+
+    def test_manifest_tool_and_parser_agree(self):
+        import updater
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))
+        try:
+            import make_update_manifest as mum
+        finally:
+            sys.path.pop(0)
+        for text in ["v26.12.9\n", "v\u0662\u0666.\u0661\u0662.\u0669", "v26.12.0010",
+                     "v26.13.1", "v26.00.1"]:
+            self.assertFalse(mum.TAG_RE.fullmatch(text), repr(text))
+            with self.assertRaises(ValueError):
+                mum.build_manifest(text, "a" * 40, [])
+        self.assertTrue(mum.TAG_RE.fullmatch("v26.12.9"))
+        self.assertIsNone(updater._SHA256_RE.fullmatch("a" * 64 + "\n"))
+        self.assertIsNone(updater._COMMIT_RE.fullmatch("a" * 40 + "\n"))
+        self.assertIsNone(updater._ASSET_NAME_RE.fullmatch("x.AppImage\n"))
+
+
+class TestUpdaterNoNetrc(unittest.TestCase):
+    """requests must not attach ~/.netrc credentials (reviewer probe)."""
+
+    def setUp(self):
+        try:
+            import requests  # noqa: F401
+            from requests.adapters import HTTPAdapter  # noqa: F401
+        except ImportError:
+            self.skipTest("requests not installed")
+        import updater
+        self.u = updater
+        self.saved = {k: os.environ.get(k) for k in ("HOME", "NETRC", "USERPROFILE")}
+        self.home = tempfile.mkdtemp()
+        netrc = os.path.join(self.home, ".netrc")
+        with open(netrc, "w") as f:
+            f.write("machine api.github.com login someone password ghp_secret\n"
+                    "machine github.com login someone password ghp_secret\n")
+        if os.name == "posix":
+            os.chmod(netrc, 0o600)
+        os.environ["HOME"] = os.environ["USERPROFILE"] = self.home
+        os.environ["NETRC"] = netrc
+
+    def tearDown(self):
+        import shutil as _sh
+        for k, v in self.saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        _sh.rmtree(self.home, ignore_errors=True)
+
+    def _capturing(self, session):
+        import requests
+        from requests.adapters import HTTPAdapter
+        sent = []
+
+        class Capture(HTTPAdapter):
+            def send(self, request, **kw):
+                sent.append(dict(request.headers))
+                resp = requests.Response()
+                resp.status_code = 200
+                resp.raw = __import__("io").BytesIO(b"{}")
+                resp.url = request.url
+                resp.request = request
+                return resp
+
+        session.mount("https://", Capture())
+        return sent
+
+    def test_no_authorization_header(self):
+        import requests
+        # Sanity: a default session would send the netrc credentials.
+        plain = requests.Session()
+        leaked = self._capturing(plain)
+        plain.get(self.u.API_URL, timeout=5)
+        self.assertIn("Authorization", leaked[0])
+
+        session = self.u._new_session()
+        sent = self._capturing(session)
+        self.assertEqual(self.u._fetch_bytes(self.u.API_URL, 100, session=session), b"{}")
+        self.assertEqual(len(sent), 1)
+        self.assertNotIn("Authorization", sent[0])
+        self.assertEqual(sent[0]["User-Agent"], "flintwave-kdh-flasher-updater")
+        self.assertNotIn("Cookie", sent[0])
+
+
+class TestUpdaterDeadlines(unittest.TestCase):
+    def test_download_stops_at_the_overall_deadline(self):
+        import updater
+        import hashlib
+        d = tempfile.mkdtemp()
+        try:
+            ticks = iter([0, 10, 4000, 4000])
+            data = b"ab"
+            dest = os.path.join(d, "a")
+            with self.assertRaises(updater.UpdateVerifyError):
+                updater._download_verified(
+                    "https://x/a", dest, 2, hashlib.sha256(data).hexdigest(),
+                    session=_FakeSession([_FakeResp(chunks=[b"a", b"b"])]),
+                    deadline=60, clock=lambda: next(ticks))
+            self.assertFalse(os.path.exists(dest))
+            ticks = iter([0, 100])
+            with self.assertRaises(updater.UpdateVerifyError):
+                updater._fetch_bytes("https://x/m", 100,
+                                     session=_FakeSession([_FakeResp(chunks=[b"x"])]),
+                                     deadline=60, clock=lambda: next(ticks))
+        finally:
+            import shutil as _sh
+            _sh.rmtree(d, ignore_errors=True)
+
+
+@unittest.skipUnless(_have_cryptography(), "cryptography not installed")
+class TestUpdaterFailedAndPending(_UpdaterHarness):
+    def setUp(self):
+        super().setUp()
+        self.sk, self.kid, self.pub = _UpdKeys.make()
+        self._patch("UPDATE_PUBLIC_KEYS", (self.pub,))
+        self.prepared = []
+        self._patch("_prepare_binary",
+                    lambda m, a, v, p: (self.prepared.append(v),
+                                        self.u.UpdateResult("ready", v, kind="binary"))[1])
+        self._patch("_discard_staged_file", lambda: self.calls.append("discard"))
+
+    def _signed(self, tag):
+        m = _upd_manifest(tag=tag)
+        self.make_release(tag=tag, manifest=m, signature=_UpdKeys.sign(self.sk, self.kid, m))
+
+    def test_rolled_back_version_is_never_auto_installed_again(self):
+        self.state = {"updater": {"failed_version": "26.12.9", "pending": "26.12.9"}}
+        self._signed("v26.12.9")
+        r = self.u.check_and_prepare(manual=False, now=1e9)
+        self.assertEqual((r.status, r.reason), ("link", "failed_before"))
+        self.assertEqual(self.prepared, [])
+        self.assertIsNone(self.state["updater"]["pending"])
+        self.assertIn("discard", self.calls)
+        # Manual checks too: the link, not another install.
+        r = self.u.check_and_prepare(manual=True, now=2e9)
+        self.assertEqual((r.status, r.reason), ("link", "failed_before"))
+        # A newer release installs normally.
+        self._signed("v26.12.10")
+        r = self.u.check_and_prepare(manual=True, now=3e9)
+        self.assertEqual(r.status, "ready")
+        self.assertEqual(self.prepared, ["26.12.10"])
+
+    def test_pending_survives_a_failed_request(self):
+        self.state = {"updater": {"pending": "26.12.9", "last_check": 1e9 - 10}}
+        self.release = None   # network failure
+        r = self.u.check_and_prepare(manual=False, now=1e9)
+        self.assertEqual(r.status, "error")
+        self.assertEqual(self.state["updater"]["pending"], "26.12.9")
+        self.assertEqual(self.state["updater"]["last_check"], 1e9)
+        # Pending skips the daily throttle, so the next start retries.
+        self.assertTrue(self.u.check_due(self.u.get_settings(), 1e9 + 60))
+
+    def test_mark_failed_on_rollback(self):
+        self.u._mark_failed("26.12.9")
+        self.assertEqual(self.u.get_settings()["failed"], "26.12.9")
+        self.assertIsNone(self.u.get_settings()["pending"])
+
+
+class TestUpdaterStagedFiles(unittest.TestCase):
+    """Reuse, symlinks, rollback bookkeeping and cleanup next to the binary."""
+
+    NAME = "FlintWave-Flash-x86_64.AppImage"
+
+    def setUp(self):
+        import updater
+        import hashlib
+        self.u = updater
+        self.dir = tempfile.mkdtemp()
+        self.target = os.path.join(self.dir, self.NAME)
+        with open(self.target, "wb") as f:
+            f.write(b"old version")
+        self.settings_calls = []
+        self.settings = {"pending": None}
+        self._saved = {n: getattr(updater, n) for n in
+                       ("install_target", "platform_asset_name", "_download_verified",
+                        "_update_settings", "_staged", "is_flatpak", "get_settings")}
+        updater.install_target = lambda: self.target
+        updater.platform_asset_name = lambda: self.NAME
+        updater._update_settings = lambda **kw: self.settings_calls.append(kw)
+        updater.get_settings = lambda: dict(self.settings)
+        updater.is_flatpak = lambda: False
+        self.new = b"new version"
+        self.sha = hashlib.sha256(self.new).hexdigest()
+        self.downloads = []
+
+        def fake_download(url, dest, size, sha, progress=None):
+            self.downloads.append(dest)
+            with open(dest, "wb") as f:
+                f.write(self.new)
+        updater._download_verified = fake_download
+
+    def tearDown(self):
+        import shutil as _sh
+        for n, v in self._saved.items():
+            setattr(self.u, n, v)
+        _sh.rmtree(self.dir, ignore_errors=True)
+
+    def _prepare(self):
+        manifest = {"assets": {self.NAME: {"size": len(self.new), "sha256": self.sha}}}
+        assets = {self.NAME: {"url": "https://x/" + self.NAME, "size": len(self.new)}}
+        return self.u._prepare_binary(manifest, assets, "26.12.9", None)
+
+    def test_reuse_sets_pending_again(self):
+        with open(self.target + ".update", "wb") as f:
+            f.write(self.new)
+        r = self._prepare()
+        self.assertEqual(r.status, "ready")
+        self.assertEqual(self.downloads, [])
+        self.assertIn({"pending": "26.12.9"}, self.settings_calls)
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name == "posix", "needs symlinks")
+    def test_symlinked_staged_file_is_not_reused_or_applied(self):
+        real = os.path.join(self.dir, "elsewhere")
+        with open(real, "wb") as f:
+            f.write(self.new)              # right hash, wrong kind of file
+        os.symlink(real, self.target + ".update")
+        r = self._prepare()
+        self.assertEqual(r.status, "ready")
+        self.assertEqual(len(self.downloads), 1, "symlink was reused")
+        self.assertFalse(os.path.islink(self.target + ".update"))
+        # And apply refuses a symlink swapped in after the check.
+        os.remove(self.target + ".update")
+        os.symlink(real, self.target + ".update")
+        self.assertFalse(self.u.apply_staged_update(launcher=lambda *a, **k: 1 / 0))
+        with open(self.target, "rb") as f:
+            self.assertEqual(f.read(), b"old version")
+
+    def test_stale_staged_file_replaced(self):
+        with open(self.target + ".update", "wb") as f:
+            f.write(b"an older staged release")
+        r = self._prepare()
+        self.assertEqual(r.status, "ready")
+        with open(self.target + ".update", "rb") as f:
+            self.assertEqual(f.read(), self.new)
+
+    def test_rollback_marks_version_failed(self):
+        self._prepare()
+
+        class P:
+            def poll(self):
+                return 1
+        self.assertFalse(self.u.apply_staged_update(launcher=lambda *a, **k: P(),
+                                                    sleep=lambda s: None))
+        self.assertIn({"failed_version": "26.12.9", "pending": None}, self.settings_calls)
+        with open(self.target, "rb") as f:
+            self.assertEqual(f.read(), b"old version")
+
+    def test_cleanup_after_successful_start(self):
+        import time as _time
+        tmp_root = os.path.join(self.dir, "tmp")
+        os.makedirs(tmp_root)
+        old_dir = os.path.join(tmp_root, "flintwave-update-old")
+        new_dir = os.path.join(tmp_root, "flintwave-update-new")
+        other = os.path.join(tmp_root, "something-else")
+        for d in (old_dir, new_dir, other):
+            os.makedirs(d)
+        stale = os.path.join(self.dir, ".flintwave-update-abc")
+        fresh = os.path.join(self.dir, ".flintwave-update-def")
+        for p in (self.target + ".old", self.target + ".update", stale, fresh):
+            with open(p, "wb") as f:
+                f.write(b"x")
+        now = _time.time()
+        day = self.u._STALE_TEMP_SECONDS
+        for p in (stale, old_dir, other):
+            os.utime(p, (now - day - 60, now - day - 60))
+        self.u.cleanup_leftovers(now=now, tempdir=tmp_root)
+        self.assertFalse(os.path.exists(self.target + ".old"))
+        self.assertFalse(os.path.exists(self.target + ".update"))   # nothing pending
+        self.assertFalse(os.path.exists(stale))
+        self.assertTrue(os.path.exists(fresh))
+        self.assertFalse(os.path.exists(old_dir))
+        self.assertTrue(os.path.exists(new_dir))
+        self.assertTrue(os.path.exists(other))
+        self.assertTrue(os.path.exists(self.target))
+
+    def test_cleanup_keeps_a_pending_staged_file(self):
+        self.settings = {"pending": "26.12.9"}
+        with open(self.target + ".update", "wb") as f:
+            f.write(self.new)
+        self.u.cleanup_leftovers(tempdir=self.dir)
+        self.assertTrue(os.path.exists(self.target + ".update"))
+
+
+class TestDownloadControllerRestartTiming(unittest.TestCase):
+    """The work check runs on the GUI thread, right before restarting."""
+
+    def test_work_started_after_check_shows_button(self):
+        try:
+            import gui_download
+        except ImportError:
+            self.skipTest("gui_download not importable")
+        import updater
+        queued = []
+
+        class QueueWx:
+            @staticmethod
+            def CallAfter(func, *a, **k):
+                queued.append((func, a, k))
+
+        saved = (gui_download.wx, updater.check_and_prepare)
+        gui_download.wx = QueueWx
+        updater.check_and_prepare = lambda manual, progress: updater.UpdateResult(
+            "ready", "26.12.9", kind="binary")
+        try:
+            import time as _time
+            saved_sleep, _time.sleep = _time.sleep, lambda s: None
+            try:
+                frame = types.SimpleNamespace(_closing=False, _busy=False)
+                dc = gui_download.DownloadController(frame)
+                started = {"v": False}
+                events = []
+                dc._user_has_started_work = lambda: started["v"]
+                dc._do_restart = lambda: events.append("restart")
+                dc._show_restart_button = lambda: events.append("button")
+                dc.check_update(manual=False)
+                started["v"] = True        # user picks firmware meanwhile
+                for func, a, k in queued:
+                    func(*a, **k)
+                self.assertEqual(events, ["button"])
+            finally:
+                _time.sleep = saved_sleep
+        finally:
+            gui_download.wx, updater.check_and_prepare = saved
+
+
+class TestVersionSingleSource(unittest.TestCase):
+    def test_one_version_literal(self):
+        import re
+        import version
+        here = os.path.dirname(os.path.abspath(__file__))
+        self.assertIsNotNone(re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)",
+                                          version.VERSION))
+        for name in os.listdir(here):
+            if not name.endswith(".py") or name in ("version.py", "tests.py"):
+                continue
+            with open(os.path.join(here, name), encoding="utf-8") as f:
+                for line in f:
+                    self.assertIsNone(re.match(r'\s*VERSION\s*=\s*["\']', line),
+                                      f"{name} defines its own VERSION")
+        import updater
+        self.assertEqual(updater.get_local_version(), version.VERSION)
+
+
+class TestCheckReleaseTag(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))
+        try:
+            import check_release_tag
+        finally:
+            sys.path.pop(0)
+        self.c = check_release_tag
+        self.repo = tempfile.mkdtemp()
+        with open(os.path.join(self.repo, "version.py"), "w") as f:
+            f.write('"""v"""\n\nVERSION = "26.12.4"\n')
+        with open(os.path.join(self.repo, "gui_main.py"), "w") as f:
+            f.write("from version import VERSION\n")
+
+    def tearDown(self):
+        import shutil as _sh
+        _sh.rmtree(self.repo, ignore_errors=True)
+
+    def test_rules(self):
+        import datetime
+        today = datetime.date(2026, 12, 24)
+        self.assertEqual(self.c.check("v26.12.4", today, self.repo), [])
+        self.assertEqual(self.c.check("v26.12.4", datetime.date(2027, 1, 5), self.repo), [])
+        self.assertTrue(self.c.check("v26.12.5", today, self.repo))      # not VERSION
+        self.assertTrue(self.c.check("v26.12.4", datetime.date(2027, 3, 1), self.repo))
+        self.assertTrue(self.c.check("v26.12.4\n", today, self.repo))
+        self.assertTrue(self.c.check("26.12.4", today, self.repo))
+        with open(os.path.join(self.repo, "gui_dialogs.py"), "w") as f:
+            f.write('def f():\n    VERSION = "26.12.4"\n')
+        problems = self.c.check("v26.12.4", today, self.repo)
+        self.assertTrue(any("gui_dialogs.py" in p for p in problems))
+
+    def test_real_repo_matches_version_py(self):
+        import datetime
+        import version
+        yy, mm, _n = (int(x) for x in version.VERSION.split("."))
+        problems = self.c.check("v" + version.VERSION,
+                                datetime.date(2000 + yy, mm, 15))
+        self.assertEqual(problems, [])
+
+
+@unittest.skipUnless(os.name == "posix" and _have_cryptography(),
+                     "needs bash and cryptography")
+class TestMakeUpdateKeysScript(unittest.TestCase):
+    """tools/make_update_keys.sh against a minisign stand-in (no real keys)."""
+
+    FAKE = r"""
+import base64, hashlib, os, sys
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey, Ed25519PublicKey)
+from cryptography.hazmat.primitives import serialization as ser
+mode = os.environ.get("FAKE_MINISIGN_MODE", "0.11")
+args = sys.argv[1:]
+def opt(flag):
+    return args[args.index(flag) + 1] if flag in args else None
+if "-v" in args:
+    print("minisign 2.0.1" if mode == "2" else "minisign 0.11"); sys.exit(0)
+if "-h" in args:
+    print("Usage:\n minisign -G [-f] [-p pubkey_file] [-s seckey_file] [-W]"
+          + (" [-E]" if mode == "2" else "")); sys.exit(2)
+if "-G" in args:
+    if "-E" in args and mode != "2":
+        sys.exit(2)
+    sk = Ed25519PrivateKey.generate()
+    raw = sk.private_bytes(ser.Encoding.Raw, ser.PrivateFormat.Raw, ser.NoEncryption())
+    pk = sk.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)
+    kid = os.urandom(8)
+    alg = b"SL" if (mode == "2" and "-E" not in args) else b"Ed"
+    with open(opt("-p"), "w") as f:
+        f.write("untrusted comment: fake\n" + base64.b64encode(alg + kid + pk).decode() + "\n")
+    with open(opt("-s"), "w") as f:
+        f.write("untrusted comment: fake secret\n" + (kid + raw).hex() + "\n")
+    sys.exit(0)
+if "-S" in args:
+    blob = bytes.fromhex(open(opt("-s")).read().splitlines()[1])
+    kid, raw = blob[:8], blob[8:]
+    sk = Ed25519PrivateKey.from_private_bytes(raw)
+    data = open(opt("-m"), "rb").read()
+    alg = b"Ed" if mode == "legacy" else b"ED"
+    msg = data if alg == b"Ed" else hashlib.blake2b(data, digest_size=64).digest()
+    sig = sk.sign(msg); tc = opt("-t") or ""
+    gsig = sk.sign(sig + tc.encode())
+    with open(opt("-x") or opt("-m") + ".minisig", "w") as f:
+        f.write("untrusted comment: fake\n" + base64.b64encode(alg + kid + sig).decode()
+                + "\ntrusted comment: " + tc + "\n" + base64.b64encode(gsig).decode() + "\n")
+    sys.exit(0)
+if "-V" in args:
+    pub = base64.b64decode(open(opt("-p")).read().splitlines()[1])
+    sb = base64.b64decode(open(opt("-x")).read().splitlines()[1])
+    data = open(opt("-m"), "rb").read()
+    msg = data if sb[:2] == b"Ed" else hashlib.blake2b(data, digest_size=64).digest()
+    try:
+        Ed25519PublicKey.from_public_bytes(pub[10:]).verify(sb[10:], msg)
+    except Exception:
+        sys.exit(1)
+    sys.exit(0)
+sys.exit(2)
+"""
+
+    def setUp(self):
+        import shutil as _sh
+        if not _sh.which("bash") or not _sh.which("base64"):
+            self.skipTest("bash/base64 not available")
+        self.here = os.path.dirname(os.path.abspath(__file__))
+        self.script = os.path.join(self.here, "tools", "make_update_keys.sh")
+        self.tmp = tempfile.mkdtemp()
+        bindir = os.path.join(self.tmp, "bin")
+        os.makedirs(bindir)
+        fake = os.path.join(bindir, "minisign")
+        with open(fake, "w") as f:
+            f.write("#!" + sys.executable + "\n" + self.FAKE)
+        os.chmod(fake, 0o755)
+        self.env = dict(os.environ, PATH=bindir + os.pathsep + os.environ.get("PATH", ""),
+                        GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+    def tearDown(self):
+        import shutil as _sh
+        _sh.rmtree(self.tmp, ignore_errors=True)
+
+    @staticmethod
+    def _line2(path):
+        with open(path) as f:
+            return f.read().splitlines()[1]
+
+    def _run(self, dest, mode="0.11"):
+        import subprocess as _sp
+        env = dict(self.env, FAKE_MINISIGN_MODE=mode)
+        return _sp.run(["bash", self.script, dest], capture_output=True, text=True,
+                       env=env, stdin=_sp.DEVNULL, timeout=60)
+
+    def test_keys_for_old_and_new_minisign(self):
+        import updater
+        for mode in ("0.11", "2"):
+            dest = os.path.join(self.tmp, "keys-" + mode)
+            r = self._run(dest, mode)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(sorted(os.listdir(dest)),
+                             ["backup.key", "backup.pub", "main.key", "main.pub"])
+            if os.name == "posix":
+                self.assertEqual(os.stat(dest).st_mode & 0o777, 0o700)
+            pubs = [self._line2(os.path.join(dest, n)) for n in ("main.pub", "backup.pub")]
+            self.assertEqual(len(updater.load_trusted_keys(pubs)), 2)
+            secret = self._line2(os.path.join(dest, "main.key"))
+            self.assertNotIn(secret, r.stdout + r.stderr)
+            for pub in pubs:
+                self.assertIn(pub, r.stdout)
+            self.assertIn("gh secret set UPDATE_SIGNING_KEY --env release", r.stdout)
+
+    def test_refuses_signatures_the_app_rejects(self):
+        dest = os.path.join(self.tmp, "keys-legacy")
+        r = self._run(dest, "legacy")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ED", r.stderr)
+        self.assertEqual(os.listdir(dest), [])    # unusable keys removed
+
+    def test_refuses_repository_git_tree_and_synced_folders(self):
+        import subprocess as _sp
+        inside = os.path.join(self.here, "tmp-keys-test")
+        r = self._run(inside)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(os.path.exists(inside))
+        repo = os.path.join(self.tmp, "somerepo")
+        _sp.run(["git", "init", "-q", repo], check=True, env=self.env,
+                capture_output=True)
+        r = self._run(os.path.join(repo, "keys"))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("git work tree", r.stderr)
+        for synced in ("Dropbox", "OneDrive - Work", "Nextcloud"):
+            r = self._run(os.path.join(self.tmp, synced, "keys"))
+            self.assertNotEqual(r.returncode, 0, synced)
+        os.makedirs(os.path.join(self.tmp, "st", "k"))
+        open(os.path.join(self.tmp, "st", ".stfolder"), "w").close()
+        r = self._run(os.path.join(self.tmp, "st", "k"))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(".stfolder", r.stderr)
 
 
 if __name__ == "__main__":

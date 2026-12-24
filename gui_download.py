@@ -123,10 +123,12 @@ class DownloadController:
                                                progress=on_progress)
             self._update_remote_version = result.version
             if result.status == "ready":
-                if not manual and not self._user_has_started_work():
-                    wx.CallAfter(self._do_restart)
-                else:
+                if manual:
                     wx.CallAfter(self._show_restart_button)
+                else:
+                    # Decided on the GUI thread, at the last moment: the user
+                    # may have picked firmware or started a flash meanwhile.
+                    wx.CallAfter(self._auto_restart)
             elif result.status == "link":
                 wx.CallAfter(self.notify_update, updater.get_local_version(),
                              result.version)
@@ -234,10 +236,17 @@ class DownloadController:
             # Best-effort UI update; don't block the restart path
             pass
 
+    def _auto_restart(self):
+        """Restart into a ready update unless the user has started work."""
+        if self._user_has_started_work():
+            self._show_restart_button()
+        else:
+            self._do_restart()
+
     def _do_restart(self):
         """Install the update and restart the app."""
         frame = self.frame
-        if frame._closing:
+        if frame._closing or frame._busy:
             return
         try:
             frame.status_bar_panel.update_progress.Hide()
@@ -247,7 +256,13 @@ class DownloadController:
             # Cosmetic cleanup before restart; safe to ignore
             pass
         if updater.is_git_install():
-            updater.restart_app()
+            # The fast-forward happens now, not during the check, and only
+            # if the checkout is still clean and on the default branch.
+            if updater.apply_git_update():
+                updater.restart_app()
+                return
+            self.notify_update(updater.get_local_version(),
+                               self._update_remote_version)
             return
         # Hide the window while the new version starts; if it fails to start
         # the updater rolls back and this (old) version carries on.
@@ -270,7 +285,7 @@ class DownloadController:
         frame = self.frame
         if frame._closing or not frame:
             return
-        from gui_main import VERSION
+        from version import VERSION
         url = updater.get_releases_url()
         self._update_url = url
         try:

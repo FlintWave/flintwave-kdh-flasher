@@ -33,6 +33,7 @@ a = Analysis(
         ('translations/en.json', 'translations'),
     ],
     hiddenimports=[
+        'version',
         'flash_firmware',
         'firmware_download',
         'firmware_manifest',

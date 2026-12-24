@@ -20,9 +20,10 @@ import sys
 
 APP_ID = "flintwave-kdh-flasher"
 SCHEMA = 1
-TAG_RE = re.compile(r"^v\d{2}\.(0[1-9]|1[0-2])\.\d{1,4}$")
-COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
-NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}$")
+# Same rules as updater.py: used with fullmatch() and re.ASCII.
+TAG_RE = re.compile(r"v[0-9]{2}\.(0[1-9]|1[0-2])\.(0|[1-9][0-9]{0,3})", re.ASCII)
+COMMIT_RE = re.compile(r"[0-9a-f]{40}", re.ASCII)
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,200}", re.ASCII)
 SKIP = {"update-manifest.json", "update-manifest.json.minisig", "SHA256SUMS"}
 
 
@@ -35,16 +36,16 @@ def sha256_file(path):
 
 
 def build_manifest(tag, commit, files):
-    if not TAG_RE.match(tag):
+    if not isinstance(tag, str) or not TAG_RE.fullmatch(tag):
         raise ValueError(f"tag {tag!r} is not vYY.MM.N")
-    if not COMMIT_RE.match(commit):
+    if not COMMIT_RE.fullmatch(commit):
         raise ValueError("commit must be a full lowercase SHA-1")
     assets = {}
     for path in files:
         name = os.path.basename(path)
         if name in SKIP:
             continue
-        if not NAME_RE.match(name):
+        if not NAME_RE.fullmatch(name):
             raise ValueError(f"asset name {name!r} not allowed")
         if name in assets:
             raise ValueError(f"duplicate asset name {name!r}")

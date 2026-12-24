@@ -1,0 +1,17 @@
+# Python packages for the release builds (build-release.yml) and the
+# Windows/macOS test legs. The lock with hashes is requirements-build.txt;
+# regenerate it after changing this file:
+#
+#   uv pip compile --universal --python-version 3.12 --generate-hashes \
+#       packaging/requirements-build.in -o packaging/requirements-build.txt
+#
+# Versions match the v26.12.3 release build.
+pyserial==3.5
+requests==2.34.2
+urllib3==2.8.1
+certifi==2026.11.20
+cryptography>=44
+rarfile==4.5
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+wxPython==4.4.0
