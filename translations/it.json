@@ -4,7 +4,7 @@
     "language_label": "Italiano",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 75
+    "machine_translations_added": 87
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Esegui il flashing di firmware .kdhx su radio BTECH, Baofeng, Radtel\ne altre radio con bootloader KDH, da qualsiasi sistema operativo.",
@@ -308,5 +308,17 @@
   "log.version_read_result": "Versione installata di {radio}: {version} (letta dalla radio, non confermata)",
   "log.version_read_none": "Impossibile leggere una versione. Se la radio mostra una schermata PROGRAM, spegnila e riaccendila.",
   "log.version_saved": "{version} memorizzata come versione installata di {radio}.",
-  "log.version_entry_invalid": "\"{version}\" ignorato: non è un numero di versione come 0.53 o 2.13A."
+  "log.version_entry_invalid": "\"{version}\" ignorato: non è un numero di versione come 0.53 o 2.13A.",
+  "safety.file_mismatch_title": "Il file firmware non corrisponde alla radio",
+  "safety.file_wrong_extension": "Il file {file} non è del tipo giusto per la {radio}. Scrivere un firmware fatto per un'altra radio può impedirle di avviarsi.\n\nAnnulla e scegli il firmware per questa radio, a meno che tu sia sicuro che questo file sia corretto.",
+  "safety.file_wrong_pattern": "Il file {file} non sembra un firmware per la {radio} (atteso un nome come {pattern}). Scrivere un firmware fatto per un'altra radio o variante può impedirle di avviarsi.\n\nAnnulla e scegli il firmware per questa radio, a meno che tu sia sicuro che questo file sia corretto.",
+  "safety.button_flash_this_file": "Scrivi comunque questo file",
+  "safety.log_file_cleared": "Il file firmware {file} è stato rimosso perché la radio selezionata è cambiata. Scarica o scegli il firmware per la nuova radio.",
+  "safety.close_while_flashing_title": "Scrittura in corso",
+  "safety.close_while_flashing_body": "Il firmware è ancora in scrittura sulla radio. Chiudere ora la interrompe a metà e può impedire alla radio di avviarsi.\n\nAttendi che il registro indichi che la scrittura è completata o non riuscita, poi chiudi l'app.",
+  "safety.git_update_title": "Aggiornamento disponibile",
+  "safety.git_update_body": "È disponibile una versione più recente dell'app ({local} → {remote}). Aggiornare ora? L'app eseguirà git pull e poi si riavvierà.\n\nScegli No per mantenere questa versione; il link di aggiornamento resta nella barra di stato.",
+  "safety.scraped_newer": "Su radtels.com potrebbe esserci una versione più recente: v{version}. Il pulsante Scarica usa ancora la versione verificata (con hash fissato). Per provare quella nuova, scaricala tu da {url} e sceglila con Sfoglia.",
+  "safety.ports_busy_title": "Porte seriali in uso",
+  "safety.ports_busy_body": "L'app sta ancora controllando le radio collegate. Attendi che la colonna Stato non mostri più «Sondaggio…», poi riprova."
 }

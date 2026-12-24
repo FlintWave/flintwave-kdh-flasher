@@ -4507,5 +4507,35 @@ class TestSerialPortGuard(unittest.TestCase):
             gui_flash.wx = saved
 
 
+class TestSafetyTranslations(unittest.TestCase):
+    """Every safety.* key the code uses exists in all eight catalogs with the
+    same placeholders as English."""
+
+    LANGS = ["en", "zh-CN", "fr", "de", "it", "es", "ar", "ru"]
+
+    def _cat(self, code):
+        base = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(base, "translations", code + ".json"),
+                  encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_keys_everywhere_with_matching_placeholders(self):
+        import re
+        base = os.path.dirname(os.path.abspath(__file__))
+        en = self._cat("en")
+        used = set()
+        for name in ("gui_flash.py", "gui_download.py", "gui_main.py",
+                     "gui_workflow.py"):
+            with open(os.path.join(base, name), encoding="utf-8") as fh:
+                used.update(re.findall(r'"(safety\.[a-z_]+)"', fh.read()))
+        self.assertGreaterEqual(len(used), 12)
+        for code in self.LANGS:
+            cat = self._cat(code)
+            for k in used:
+                self.assertIn(k, cat, (code, k))
+                self.assertEqual(sorted(re.findall(r"\{\w+\}", en[k])),
+                                 sorted(re.findall(r"\{\w+\}", cat[k])), (code, k))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

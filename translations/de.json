@@ -4,7 +4,7 @@
     "language_label": "Deutsch",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 75
+    "machine_translations_added": 87
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Flashen Sie .kdhx-Firmware auf BTECH-, Baofeng-, Radtel-\nund andere Funkgeräte mit KDH-Bootloader, von jedem Betriebssystem aus.",
@@ -308,5 +308,17 @@
   "log.version_read_result": "Installierte Version von {radio}: {version} (vom Funkgerät gelesen, unbestätigt)",
   "log.version_read_none": "Es konnte keine Version gelesen werden. Zeigt das Funkgerät einen PROGRAM-Bildschirm, schalten Sie es aus und wieder ein.",
   "log.version_saved": "{version} wurde als installierte Version von {radio} gespeichert.",
-  "log.version_entry_invalid": "\"{version}\" wurde ignoriert: keine Versionsnummer wie 0.53 oder 2.13A."
+  "log.version_entry_invalid": "\"{version}\" wurde ignoriert: keine Versionsnummer wie 0.53 oder 2.13A.",
+  "safety.file_mismatch_title": "Firmware-Datei passt nicht zum Funkgerät",
+  "safety.file_wrong_extension": "Die Datei {file} hat nicht den richtigen Typ für das {radio}. Firmware für ein anderes Funkgerät kann dazu führen, dass es nicht mehr startet.\n\nBrechen Sie ab und wählen Sie die Firmware für dieses Funkgerät, außer Sie sind sicher, dass diese Datei richtig ist.",
+  "safety.file_wrong_pattern": "Die Datei {file} sieht nicht nach Firmware für das {radio} aus (erwartet wird ein Name wie {pattern}). Firmware für ein anderes Funkgerät oder eine andere Variante kann dazu führen, dass es nicht mehr startet.\n\nBrechen Sie ab und wählen Sie die Firmware für dieses Funkgerät, außer Sie sind sicher, dass diese Datei richtig ist.",
+  "safety.button_flash_this_file": "Diese Datei trotzdem flashen",
+  "safety.log_file_cleared": "Die Firmware-Datei {file} wurde entfernt, weil sich das ausgewählte Funkgerät geändert hat. Laden Sie die Firmware für das neue Funkgerät herunter oder wählen Sie sie aus.",
+  "safety.close_while_flashing_title": "Flashvorgang läuft",
+  "safety.close_while_flashing_body": "Die Firmware wird gerade auf das Funkgerät geschrieben. Wenn Sie jetzt schließen, bricht der Vorgang mittendrin ab und das Funkgerät startet danach möglicherweise nicht mehr.\n\nWarten Sie, bis das Protokoll meldet, dass der Flashvorgang abgeschlossen oder fehlgeschlagen ist, und schließen Sie dann die App.",
+  "safety.git_update_title": "Update verfügbar",
+  "safety.git_update_body": "Eine neuere Version der App ist verfügbar ({local} → {remote}). Jetzt aktualisieren? Die App führt git pull aus und startet dann neu.\n\nWählen Sie Nein, um diese Version zu behalten; der Update-Link bleibt in der Statusleiste.",
+  "safety.scraped_newer": "Auf radtels.com ist möglicherweise eine neuere Version verfügbar: v{version}. Die Schaltfläche Herunterladen verwendet weiterhin die geprüfte Version (mit fester Prüfsumme). Um die neuere zu testen, laden Sie sie selbst von {url} herunter und wählen Sie sie mit Durchsuchen aus.",
+  "safety.ports_busy_title": "Serielle Anschlüsse belegt",
+  "safety.ports_busy_body": "Die App prüft noch die angeschlossenen Funkgeräte. Warten Sie, bis die Statusspalte nicht mehr „Prüfe…“ anzeigt, und versuchen Sie es dann erneut."
 }

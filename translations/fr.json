@@ -4,7 +4,7 @@
     "language_label": "Français",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 76
+    "machine_translations_added": 88
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Flashez des micrologiciels .kdhx sur les radios BTECH, Baofeng, Radtel\net les autres radios à bootloader KDH, depuis n'importe quel OS.",
@@ -308,5 +308,17 @@
   "log.version_read_result": "Version installée de {radio} : {version} (lue depuis la radio, non confirmée)",
   "log.version_read_none": "Aucune version n'a pu être lue. Si la radio affiche un écran PROGRAM, éteignez-la puis rallumez-la.",
   "log.version_saved": "{version} enregistrée comme version installée de {radio}.",
-  "log.version_entry_invalid": "« {version} » ignoré : ce n'est pas un numéro de version comme 0.53 ou 2.13A."
+  "log.version_entry_invalid": "« {version} » ignoré : ce n'est pas un numéro de version comme 0.53 ou 2.13A.",
+  "safety.file_mismatch_title": "Le fichier firmware ne correspond pas à la radio",
+  "safety.file_wrong_extension": "Le fichier {file} n'est pas du bon type pour la {radio}. Flasher un firmware prévu pour une autre radio peut l'empêcher de démarrer.\n\nAnnulez et choisissez le firmware de cette radio, sauf si vous êtes sûr que ce fichier est le bon.",
+  "safety.file_wrong_pattern": "Le fichier {file} ne ressemble pas à un firmware pour la {radio} (nom attendu du type {pattern}). Flasher un firmware prévu pour une autre radio ou variante peut l'empêcher de démarrer.\n\nAnnulez et choisissez le firmware de cette radio, sauf si vous êtes sûr que ce fichier est le bon.",
+  "safety.button_flash_this_file": "Flasher ce fichier quand même",
+  "safety.log_file_cleared": "Le fichier firmware {file} a été retiré car la radio sélectionnée a changé. Téléchargez ou choisissez le firmware de la nouvelle radio.",
+  "safety.close_while_flashing_title": "Flashage en cours",
+  "safety.close_while_flashing_body": "Le firmware est en cours d'écriture sur la radio. Fermer maintenant l'interrompt en cours de route et peut empêcher la radio de démarrer.\n\nAttendez que le journal indique que le flashage est terminé ou a échoué, puis fermez l'application.",
+  "safety.git_update_title": "Mise à jour disponible",
+  "safety.git_update_body": "Une version plus récente de l'application est disponible ({local} → {remote}). Mettre à jour maintenant ? L'application exécutera git pull puis redémarrera.\n\nChoisissez Non pour garder cette version ; le lien de mise à jour reste dans la barre d'état.",
+  "safety.scraped_newer": "Une version plus récente est peut-être disponible sur radtels.com : v{version}. Le bouton Télécharger utilise toujours la version vérifiée (empreinte fixée). Pour essayer la nouvelle, téléchargez-la vous-même depuis {url} et choisissez-la avec Parcourir.",
+  "safety.ports_busy_title": "Ports série occupés",
+  "safety.ports_busy_body": "L'application vérifie encore les radios connectées. Attendez que la colonne État n'affiche plus « Sondage… », puis réessayez."
 }
