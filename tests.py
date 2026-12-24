@@ -3877,5 +3877,55 @@ class TestOlderVersionsManifest(unittest.TestCase):
                              len(raw), f"{rid}: malformed older_versions entry")
 
 
+class TestVersionDetectionTranslations(unittest.TestCase):
+    """Every version-detection key used by the GUI exists in all catalogs
+    with the same placeholders as English."""
+
+    LANGS = ["en", "zh-CN", "fr", "de", "it", "es", "ar", "ru"]
+    PREFIXES = ("version.", "dialog.version_", "dialog.rollback", "dialog.read_version",
+                "log.version_", "button.read_version", "button.rollback",
+                "button.cancel", "button.continue", "button.flash_anyway",
+                "button.install_older")
+
+    def _cat(self, code):
+        base = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(base, "translations", code + ".json"),
+                  encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_keys_present_everywhere_with_matching_placeholders(self):
+        import re
+        en = self._cat("en")
+        keys = [k for k in en if k.startswith(self.PREFIXES)]
+        self.assertGreaterEqual(len(keys), 33)
+        for code in self.LANGS[1:]:
+            cat = self._cat(code)
+            for k in keys:
+                self.assertIn(k, cat, (code, k))
+                self.assertEqual(sorted(re.findall(r"\{\w+\}", en[k])),
+                                 sorted(re.findall(r"\{\w+\}", cat[k])), (code, k))
+
+    def test_code_references_resolve_in_english(self):
+        import re
+        base = os.path.dirname(os.path.abspath(__file__))
+        en = self._cat("en")
+        used = set()
+        for name in ("gui_flash.py", "gui_dialogs.py", "gui_download.py",
+                     "gui_columns.py"):
+            with open(os.path.join(base, name), encoding="utf-8") as fh:
+                used.update(re.findall(r't\("((?:version|dialog\.(?:version_|rollback|read_version)|log\.version_|button\.(?:read_version|rollback|cancel|continue|flash_anyway|install_older))[\w.\-]*)"\)', fh.read()))
+        self.assertTrue(used)
+        for k in used:
+            self.assertIn(k, en, k)
+
+    def test_hint_keys_exist_for_every_declared_screen_hint(self):
+        en = self._cat("en")
+        self.assertIn("version.hint.generic", en)
+        with open(os.path.join(os.path.dirname(__file__), "radios.json")) as f:
+            for r in json.load(f)["radios"]:
+                if r.get("version_screen_hint"):
+                    self.assertIn("version.hint." + r["version_screen_hint"], en)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
