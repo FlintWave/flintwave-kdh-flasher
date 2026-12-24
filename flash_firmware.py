@@ -155,7 +155,20 @@ def send_command(ser, cmd, seed, data=b"", retries=5):
         ser.write(packet)
         ser.flush()
 
-        resp = read_response_polling(ser, timeout_s=2.0)
+        try:
+            resp = read_response_polling(ser, timeout_s=2.0)
+        except ValueError as e:
+            # Corrupted reply (CRC mismatch, oversized length, bad trailer):
+            # line noise, not a radio verdict. Treat it like a timeout: drop
+            # whatever is left of the frame and resend within the budget.
+            if attempt < retries - 1:
+                print(f"  Corrupted reply ({e}), retrying ({attempt + 1}/{retries})...")
+                time.sleep(0.1)
+                ser.reset_input_buffer()
+                continue
+            raise RuntimeError(
+                f"Corrupted reply from radio after {retries} attempts ({e}). "
+                "Check the cable connection and try again.") from e
         if resp is None:
             if attempt < retries - 1:
                 print(f"  Timeout, retrying ({attempt + 1}/{retries})...")

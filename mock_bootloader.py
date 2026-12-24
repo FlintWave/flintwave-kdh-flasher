@@ -193,13 +193,25 @@ class KDHBootloader:
                                 retryable) on their first attempt then ACK.
       * ``chunk_fatal``       — ``(seq, code)`` returning a fatal error (0xE4)
                                 for that chunk on every attempt.
+      * ``corrupt_reply_once`` — seq numbers whose first reply has a bad CRC
+                                (the chunk IS written; the flasher resends it).
+      * ``corrupt_all_replies`` — every reply has a bad CRC.
+
+    A resend of the chunk just written (same seq, back to back) rewrites it
+    instead of appending: the model assumes the radio writes by sequence
+    number. That assumption is unverified on hardware.
     """
 
     HEADER = 0xAA
     TRAILER = 0xEF
 
     def __init__(self, *, bad_handshake=False, chunk_nak_once=None,
-                 chunk_fatal=None):
+                 chunk_fatal=None, corrupt_reply_once=None,
+                 corrupt_all_replies=False):
+        self.corrupt_reply_once = set(corrupt_reply_once or ())
+        self.corrupt_all_replies = corrupt_all_replies
+        self._corrupted = set()
+        self._last_seq = None
         self.bad_handshake = bad_handshake
         self.chunk_nak_once = set(chunk_nak_once or ())
         self.chunk_fatal = chunk_fatal
@@ -229,6 +241,20 @@ class KDHBootloader:
         return _kdh.build_packet(cmd, status)
 
     def handle(self, packet):
+        resp = self._handle(packet)
+        cmd, seed = packet[1], packet[2]
+        corrupt = self.corrupt_all_replies or (
+            cmd == _kdh.CMD_UPDATE and seed in self.corrupt_reply_once
+            and seed not in self._corrupted)
+        if corrupt and resp:
+            if cmd == _kdh.CMD_UPDATE:
+                self._corrupted.add(seed)
+            resp = bytearray(resp)
+            resp[-2] ^= 0xFF                   # break the CRC low byte
+            resp = bytes(resp)
+        return resp
+
+    def _handle(self, packet):
         cmd = packet[1]
         seed = packet[2]
         data_len = (packet[3] << 8) | packet[4]
@@ -264,7 +290,11 @@ class KDHBootloader:
             if seq in self.chunk_nak_once and seq not in self._naked:
                 self._naked.add(seq)
                 return self._resp(cmd, 0xE2)   # retryable; chunk not stored
-            self.received_chunks.append(data)
+            if seq == self._last_seq and self.received_chunks:
+                self.received_chunks[-1] = data    # resend: rewrite same seq
+            else:
+                self.received_chunks.append(data)
+            self._last_seq = seq
             return self._resp(cmd, ACK)
 
         if cmd == _kdh.CMD_UPDATE_END:

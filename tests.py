@@ -2023,6 +2023,34 @@ class TestEndToEndFlashKDH(unittest.TestCase):
         self.assertEqual(len(engine.received_chunks), 3)
         self.assertEqual(engine.reassembled_firmware(), self._padded(firmware))
 
+    def test_one_corrupted_reply_is_retried(self):
+        # Fix 7: a reply with a bad CRC mid-stream is line noise; the flasher
+        # resends the chunk and the flash still completes with exact bytes.
+        import contextlib, io
+        firmware = self._firmware(4 * 1024)
+        engine = self.mb.KDHBootloader(corrupt_reply_once={2})
+        with contextlib.redirect_stdout(io.StringIO()):
+            self._flash(engine, firmware)
+        self.assertTrue(engine.finished)
+        self.assertEqual(len(engine.received_chunks), 4)
+        self.assertEqual(engine.reassembled_firmware(), self._padded(firmware))
+        self.assertEqual(engine.commands_seen().count(fw.CMD_UPDATE), 5)
+
+    def test_persistent_corruption_fails_cleanly(self):
+        import contextlib, io
+        saved = fw.time
+        fw.time = types.SimpleNamespace(sleep=lambda s: None, time=saved.time)
+        try:
+            engine = self.mb.KDHBootloader(corrupt_all_replies=True)
+            with contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(RuntimeError) as cm:
+                    self._flash(engine, self._firmware(2 * 1024))
+        finally:
+            fw.time = saved
+        self.assertIn("Corrupted reply", str(cm.exception))
+        self.assertEqual(len(engine.received_chunks), 0)
+        self.assertEqual(engine.commands_seen(), [fw.CMD_HANDSHAKE] * 5)
+
     def test_fatal_error_aborts(self):
         firmware = self._firmware(3 * 1024)
         engine = self.mb.KDHBootloader(chunk_fatal=(1, 0xE4))  # flash write error

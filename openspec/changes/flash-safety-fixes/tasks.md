@@ -8,7 +8,7 @@
 - [x] 4. Updater: busy check, mkstemp, SHA256SUMS verification, git consent, workflow
 - [x] 5. Radtel scrape: notice only, background, cached failures
 - [x] 6. Shared serial-port guard; poll signature fix
-- [ ] 7. KDH corrupted reply retried
+- [x] 7. KDH corrupted reply retried
 - [ ] 8. BTF missing reply error
 - [ ] 9. Translations, CHANGELOG, VERSION 26.12.4, metainfo
 - [ ] 10. Hardware check: KDH resend after corrupted ACK; close veto and dialogs on a display
