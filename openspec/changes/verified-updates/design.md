@@ -28,19 +28,27 @@ signing job and by pinned actions).
   fourth toggle there would crowd the main window.
 - Settings live in the existing `~/.flintwave-flash/state.json` under
   `"updater"`: `auto_update` (default true), `last_check`, `highest_seen`,
-  `pending`.
+  `pending`, `failed_version`.
 - Requests: `GET https://api.github.com/repos/FlintWave/flintwave-kdh-flasher/releases/latest`
   and the release's asset URLs. Headers are only `User-Agent:
   flintwave-kdh-flasher-updater` (no version) and `Accept`. No query string,
-  cookies, IDs or telemetry.
+  cookies, IDs or telemetry. The requests session has `trust_env` off, so
+  `~/.netrc` credentials for github.com are never attached (requests would
+  otherwise send them as `Authorization`); proxy variables are still honoured,
+  passed per request from `requests.utils.get_environ_proxies`.
+- Time limits: the socket timeout per read, plus a whole-transfer deadline
+  (60 s for the API answer, manifest and signature; 30 min for a binary), so
+  a server that trickles bytes cannot keep a check open.
 - HTTPS only: redirects are followed by hand (at most 5) and any non-`https://`
   hop is refused. Asset URLs from the API must start with
   `https://github.com/FlintWave/flintwave-kdh-flasher/releases/download/`.
 
 ## Version policy
 
-- Tags must match `^v(\d{2})\.(\d{2})\.(\d{1,4})$` with month 01 to 12; they
-  are compared as integer tuples, so `26.12.10 > 26.12.9`. Suffixed tags,
+- Tags must fully match `v([0-9]{2})\.([0-9]{2})\.(0|[1-9][0-9]{0,3})`
+  (`re.fullmatch` with `re.ASCII`: no trailing newline, no non-ASCII digits,
+  no leading zeros in the patch number) with month 01 to 12; they are
+  compared as integer tuples, so `26.12.10 > 26.12.9`. Suffixed tags,
   drafts and prereleases are ignored (the `/releases/latest` endpoint already
   skips the last two; the client checks again).
 - Accept a candidate only if it is strictly newer than the running version and
@@ -54,6 +62,18 @@ signing job and by pinned actions).
   newness is enforced against the running version, which is what stops
   downgrades; `highest_seen` stops a replayed older signed release from being
   offered to a machine that has already seen a newer one.
+- A version that was swapped in and did not start (rolled back), or whose
+  swap failed, is stored as `failed_version`. Any release not newer than it
+  gets the link, on automatic and manual checks, so a broken release cannot
+  cause a download-swap-rollback loop on every start. The next newer release
+  installs normally.
+- Because a wrong tag becomes a high-water mark on users' machines, the
+  release workflow refuses a tag that is not `v` + `VERSION` from
+  `version.py`, or whose YY.MM is more than a month from the build date, or
+  whose commit is not on master (see "Release workflow").
+- `version.py` is the only place the version is written. `gui_main`,
+  `gui_dialogs` and `flash_firmware_gui` import it (before, three copies had
+  to be bumped by hand).
 
 ## Release manifest
 
@@ -114,9 +134,19 @@ signature at 4 KiB, the API response at 1 MiB.
     piping one into minisign is not reliably supported; the secret store, the
     environment's required reviewer and the job isolation are the protection.
   - `backup.key` with a password, kept offline.
-  It prints only the public keys and the `gh secret set` command. With newer
-  minisign it passes `-E` to get Ed25519 keys, and it aborts if the public key
-  is not Ed25519.
+  It also refuses a folder inside any git work tree and folders that look
+  cloud-synced (Dropbox, OneDrive, Google Drive, iCloud, Nextcloud, ownCloud,
+  pCloud, MEGA, Box, Syncthing and similar, by path name or marker file). It
+  prints only the public keys and the `gh secret set` command.
+- minisign versions: 0.11 (Ubuntu 24.04, used by CI) and 0.12 make only
+  Ed25519 keys and prehashed `ED` signatures. Minisign 2 makes post-quantum
+  (SLH-DSA) keys by default and needs `-E` for Ed25519. The script passes
+  `-E` when the installed minisign offers it, stops with a clear message if a
+  version 2 or later has no `-E`, decodes both public keys to check they are
+  Ed25519, and signs and verifies a test file with the main key to check the
+  signature is `ED`. On any failure it removes the keys it made. The CI
+  signing step names the output file with `-x` and fails if the signature is
+  not a 74-byte `ED` signature.
 - Rotation when the main key is lost or leaked: remove the old main key from
   `UPDATE_PUBLIC_KEYS`, add a new backup, sign that release with the backup
   key (upload it, with its password removed via `minisign -C`, as the secret).
@@ -128,8 +158,13 @@ signature at 4 KiB, the API response at 1 MiB.
 ## Binary installs
 
 - Target: on Linux only an AppImage, found through `$APPIMAGE` (set by the
-  AppImage runtime; `sys.executable` is inside the read-only mount). deb/rpm
-  installs have no `$APPIMAGE` and get the link. On Windows only a
+  AppImage runtime; `sys.executable` is inside the read-only mount).
+  `$APPIMAGE` and `$APPDIR` are inherited by child processes, so a deb/rpm
+  copy started from another AppImage (a terminal or launcher) would see that
+  other app's file. They are trusted only if `$APPDIR` is set, the real path
+  of `sys.executable` is inside the real path of `$APPDIR`, and the
+  AppImage's file name starts with `FlintWave-Flash` and ends with
+  `.AppImage`. Otherwise (deb/rpm) the user gets the link. On Windows only a
   `FlintWave-Flash.exe` whose folder accepts a test file (`os.access` ignores
   ACLs on Windows), so the installer copy in Program Files gets the link.
   macOS: link (unchanged behaviour in practice).
@@ -147,22 +182,41 @@ signature at 4 KiB, the API response at 1 MiB.
   (allowed) and the staged file into place, undoing the first rename if the
   second fails.
 - Start and rollback: the old process hides its window, starts the new binary
-  with `FLINTWAVE_UPDATE_HEALTH=<private temp folder>/started` (and the
-  original `LD_LIBRARY_PATH` restored from PyInstaller's
-  `LD_LIBRARY_PATH_ORIG`) and waits up to 45 s. The new process creates that
+  with `FLINTWAVE_UPDATE_HEALTH=<private temp folder>/started`, the original
+  `LD_LIBRARY_PATH` restored from PyInstaller's `LD_LIBRARY_PATH_ORIG`, and
+  `PYINSTALLER_RESET_ENVIRONMENT=1` with `_MEIPASS2` and every `_PYI_*`
+  variable removed. Without the reset, PyInstaller 6.9 and later treats a
+  child started from the same executable path with the parent's environment
+  as its own worker and reuses the parent's unpacked `_MEI` folder, which
+  the parent deletes when it exits (reproduced on Windows in review). The old
+  process waits up to 45 s. The new process creates that
   file once its main loop runs (`updater.note_started`, which only accepts a
   path named `started` inside a `flintwave-update-*` folder). If the new
   process exits without it, the old process moves `.old` back and keeps
-  running, showing the link. If the new process is still running after 45 s
-  it is left alone. `.old` stays for a manual rollback and is replaced at the
-  next update.
+  running, showing the link, and stores the version as `failed_version`. If
+  the new process is still running after 45 s it is left alone.
+- Cleanup: once the new version has written its health file it removes
+  `<binary>.old` (retrying for a minute, since on Windows the old process
+  holds it until it exits). Every start also removes `<binary>.old`, a
+  `<binary>.update` when no update is pending, and `.flintwave-update-*`
+  staging files and `flintwave-update-*` temp folders older than a day (own
+  user only, never following symlinks).
 - Pending: when an update is staged the version is stored as `pending`. If the
   app is closed before restarting, the next start checks despite the throttle,
-  finds the staged file with the right hash, skips the download and installs
-  (this is what "The update will install when you restart the app" promises).
+  finds the staged file with the right hash, skips the download, sets
+  `pending` again and installs (this is what "The update will install when
+  you restart the app" promises). `pending` is not cleared before the
+  request, so a network failure keeps it; it is cleared (and the staged file
+  removed) only when the check shows that file is no longer the one to
+  install. A staged file is reused only if `lstat` shows a regular file (not
+  a symlink) with the right hash, and this is checked again before the swap.
+  Anything else at that path is removed before a new download.
 - Kept from the old design: automatic restart only on an automatic check and
   only if the user has not started work (no firmware chosen, not busy); the
-  "Restart to Update" button refuses while flashing.
+  "Restart to Update" button refuses while flashing. The "has the user started
+  work" check runs on the GUI thread right before the restart (not on the
+  check thread when the download finished), so firmware chosen or a flash
+  started in between turns it into the "Restart to Update" button.
 
 ## Git installs
 
@@ -176,9 +230,14 @@ the default branch (`origin/HEAD`, else `master`), and `git status --porcelain
 2. `rev-parse refs/flintwave-updater/candidate^{commit}` must equal the
    manifest's `commit`.
 3. Already there or already contains it: nothing to do. `HEAD` not an ancestor
-   of the commit (diverged): link.
-4. `git merge --ff-only <commit SHA>` (the SHA, not the tag, so the ref cannot
-   move between check and merge), then restart as before (`execv`).
+   of the commit (diverged): link. Otherwise the check reports "ready"; the
+   checkout has not changed yet.
+4. At restart (automatic, or the "Restart to Update" button):
+   `apply_git_update()` repeats the origin, branch and clean-tree checks and
+   that the private ref still points at the manifest commit, then runs `git
+   merge --ff-only <commit SHA>` (the SHA, not the tag) and re-launches
+   (`execv`). If any check fails the checkout stays as it is and the user gets
+   the link.
 
 Never the branch head. Any failure: the checkout is left as it was and the
 user gets the link.
@@ -188,10 +247,34 @@ user gets the link.
 `build-release.yml` on `v*` tags:
 
 1. `build-linux`, `build-flatpak`, `build-windows`, `build-macos`: as before,
-   plus `cryptography` in the PyInstaller environment.
-2. `update-manifest` (contents: read): collects the same files as before into
+   with pinned inputs, since what they build is signed and installed
+   automatically:
+   - Python packages from `packaging/requirements-build.txt`, a universal
+     lock with hashes (`pip install --require-hashes --only-binary=:all:`),
+     made with `uv pip compile` from `packaging/requirements-build.in`. The
+     versions are the ones the v26.12.3 build used, plus `cryptography`. The
+     Windows and macOS test legs install the same lock, so a broken lock
+     fails on a pull request rather than on a tag.
+   - appimagetool 1.9.1 and the type2 runtime 20251108, each checked with
+     `sha256sum -c`; the runtime is passed with `--runtime-file`, since
+     appimagetool otherwise downloads it from a moving "continuous" release.
+   - UnRAR for Windows (bundled into `FlintWave-Flash.exe`): RARLAB serves it
+     at an unversioned URL, so the workflow pins its SHA-256
+     (`UNRAR_W64_SHA256`) and fails the Windows build on any other file. The
+     value starts empty: the owner fills it in (Owner steps), and updates it
+     after checking a new UnRAR release.
+   - fpm is pinned to 1.15.1 (as before). Homebrew (`create-dmg`, `unar`) and
+     apt packages cannot be pinned by hash; the .dmg is never installed
+     automatically, and apt packages come from Ubuntu's signed archive.
+2. `update-manifest` (contents: read): checks out with full history and
+   refuses the tag unless `tools/check_release_tag.py` passes (tag is `v` +
+   `version.py`'s VERSION, no module carries its own VERSION, YY.MM within a
+   month of the build date) and `git merge-base --is-ancestor $GITHUB_SHA
+   origin/master` holds. Then it collects the same files as before into
    `release-assets/`, runs `tools/make_update_manifest.py` with the tag and
-   `github.sha`, uploads `release-assets` and a small `update-manifest`
+   `github.sha`, writes the commit, the manifest's SHA-256 and `SHA256SUMS`
+   to the run's summary page (what the reviewer sees before approving the
+   signing job), and uploads `release-assets` and a small `update-manifest`
    artifact.
 3. `sign-manifest`: `environment: release` (waits for the required reviewer),
    `permissions: {}`, only `actions/download-artifact` and
@@ -199,16 +282,23 @@ user gets the link.
    repository code runs. The secret is mapped into the signing step's `env`
    only, written to `$RUNNER_TEMP` under `umask 077`, unset from the
    environment, removed by an `EXIT` trap, and never echoed. Fails with a
-   clear error if the secret is missing.
+   clear error if the secret is missing or the signature is not `ED`.
+   `UPDATE_SIGNING_KEY` must be an environment secret of `release`, never a
+   repository secret (which every workflow could read, without the
+   reviewer). GitHub gives a job no way to tell which kind it received, so
+   this is enforced by the owner steps, not by a check.
 4. `release` (contents: write): downloads assets and signature, runs
    `tools/verify_update_release.py` (the app's own verifier and compiled-in
    keys: signature, tag match, every file's size and hash) and only then
    creates or updates the GitHub release with all files, including
    `update-manifest.json`, `update-manifest.json.minisig` and `SHA256SUMS`.
 
-All actions are pinned by full commit SHA with the version in a comment
-(checkout v7.0.1, setup-python v6.3.0, upload-artifact v7.0.2,
-download-artifact v8.0.2). Checkouts use `persist-credentials: false`.
+All actions in every workflow (release, tests, manifest drift, actionlint)
+are pinned by full commit SHA with the version in a comment (checkout
+v7.0.1, setup-python v6.3.0, upload-artifact v7.0.2, download-artifact
+v8.0.2), and checkouts use `persist-credentials: false`. The actionlint
+workflow's Docker image stays on its version tag (`rhysd/actionlint:1.7.7`);
+it only lints and has no secrets.
 
 ## Transition
 
@@ -227,23 +317,43 @@ download-artifact v8.0.2). Checkouts use `persist-credentials: false`.
 
 ## Owner steps
 
-Do these before merging (or at least before the next tag):
+All of these are required before the next tag; the release workflow fails
+without them (placeholder keys, missing secret, empty UnRAR hash).
 
-1. Install minisign locally and create the keys outside the repository:
-   `tools/make_update_keys.sh ~/secure/flintwave-update-keys`. Choose a strong
-   password for the backup key when asked.
-2. Create the environment: repository Settings > Environments > New
-   environment `release`; under "Deployment protection rules" add yourself as
-   a required reviewer; optionally limit deployment branches and tags to `v*`
-   tags.
-3. Add the secret to that environment (command printed by the script):
+1. Install minisign locally and create the keys in a local folder outside
+   any repository and any synced folder:
+   `tools/make_update_keys.sh ~/secure/flintwave-update-keys`. Choose a
+   strong password for the backup key when asked.
+2. Create the environment: Settings > Environments > New environment
+   `release`. Under "Deployment protection rules" add yourself as the
+   required reviewer. Under "Deployment branches and tags" choose "Selected
+   branches and tags" and add the single tag rule `v*`, so no branch can
+   deploy to it.
+3. Create a tag ruleset: Settings > Rules > Rulesets > New tag ruleset,
+   target `v*`, enforcement active, restrict creations, updates and
+   deletions, with only yourself in the bypass list. Without it anyone with
+   write access could push a `v*` tag that reaches the signing job (the
+   reviewer step still stops it, but the ruleset keeps such runs from
+   existing).
+4. Add the secret to the environment, never as a repository secret (command
+   printed by the script):
    `gh secret set UPDATE_SIGNING_KEY --env release -R FlintWave/flintwave-kdh-flasher < ~/secure/flintwave-update-keys/main.key`
-4. Paste the two printed public keys into `UPDATE_PUBLIC_KEYS` in
+   Check that Settings > Secrets and variables > Actions shows no repository
+   secret of that name.
+5. Paste the two printed public keys into `UPDATE_PUBLIC_KEYS` in
    `updater.py` (main first, backup second), replacing the placeholders, and
    commit that.
-5. Move `backup.key` (and its password) offline. Optionally delete `main.key`
+6. Pin UnRAR for Windows: download `https://www.rarlab.com/rar/unrarw64.exe`
+   on your own machine, check it (Windows: Properties > Digital Signatures
+   shows RARLAB / win.rar GmbH), run `sha256sum unrarw64.exe` (or
+   `Get-FileHash`), and put the value in `UNRAR_W64_SHA256` at the top of
+   `build-release.yml`. Repeat when RARLAB ships a new UnRAR and the Windows
+   build fails on the hash.
+7. Move `backup.key` (and its password) offline. You may delete `main.key`
    from the computer; GitHub holds the copy CI uses.
-6. On the next tag, approve the `sign-manifest` job when GitHub asks.
+8. Release as before, but bump only `version.py`. On the tag, read the
+   `update-manifest` job's summary (commit and hashes), then approve the
+   `sign-manifest` job.
 
 ## Tests
 
@@ -261,6 +371,19 @@ version exits, tampered staged file, reuse of a verified staged file,
 health-file path checks, AppImage and macOS targets, git tag-commit match and
 mismatch, dirty tree, other branch and detached HEAD, foreign origin, the
 manifest tool round trip with the release check, translations, and the
-controller's mapping of results to restart, button and link. On Linux CI
-`minisign` is installed and a test signs with the real tool and verifies with
-the app's code.
+controller's mapping of results to restart, button and link. Review round
+one added: the PyInstaller reset in the new process's environment, an
+inherited `$APPIMAGE` of another app, `failed_version` after a rollback (no
+retry, newer release installs), `pending` kept over a network failure and
+set again on reuse, a symlinked staged file, cleanup of `.old`, stale
+`.update` and temp files, no `Authorization` header with a `~/.netrc` present
+(temp HOME), whole-transfer deadlines, strict tag patterns (trailing
+newline, non-ASCII digits, leading zeros), the git fast-forward at restart
+and its re-check, the GUI-thread work check, the single version source, the
+release tag gate, and `make_update_keys.sh` against a minisign stand-in in
+0.11, 2 and legacy modes plus its git-tree and synced-folder refusals.
+
+On Linux CI `minisign` is installed and a test signs with the real tool
+(same flags as the signing step) and verifies with the app's code. The Linux
+test step sets `FLINTWAVE_REQUIRE_MINISIGN=1`, which turns that test's skip
+into a failure, so it cannot silently stop running.

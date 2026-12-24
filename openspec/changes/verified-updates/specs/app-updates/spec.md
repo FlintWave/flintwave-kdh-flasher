@@ -26,6 +26,8 @@ identifiers.
   flintwave-kdh-flasher-updater` and `Accept` headers, no query string,
   cookies or identifiers
 - **AND** a redirect to a non-HTTPS URL is refused
+- **AND** no `Authorization` header is sent even if `~/.netrc` has
+  credentials for github.com
 
 ### Requirement: Only strictly newer released versions SHALL be installed
 
@@ -94,6 +96,29 @@ successful start.
 - **WHEN** the new process exits before it signals that its window is up
 - **THEN** the previous binary is moved back and the running app continues
 
+#### Scenario: Broken release is not retried
+- **GIVEN** v26.12.9 was swapped in, did not start, and was rolled back
+- **WHEN** later checks find v26.12.9 as the latest release
+- **THEN** it is not downloaded or installed again and the user gets the link
+- **AND** v26.12.10, once released, installs normally
+
+#### Scenario: New version starts as its own PyInstaller application
+- **WHEN** the old process starts the swapped-in binary
+- **THEN** the child environment has `PYINSTALLER_RESET_ENVIRONMENT=1` and no
+  `_MEIPASS2` or `_PYI_*` variables
+
+#### Scenario: Inherited AppImage variables
+- **GIVEN** a deb or rpm copy started from another application's AppImage,
+  so `$APPIMAGE` and `$APPDIR` name that other file
+- **WHEN** the app looks for a binary to replace
+- **THEN** it finds none (the executable is not inside `$APPDIR`, or the
+  file name does not start with `FlintWave-Flash`) and shows the link
+
+#### Scenario: Leftovers removed
+- **WHEN** the new version has started
+- **THEN** `<name>.old` is removed, and at every start stale
+  `<name>.update` files and update temp files older than a day are removed
+
 #### Scenario: Installs that cannot replace themselves
 - **WHEN** the app runs from Flatpak, a deb or rpm package, the Windows
   installer copy in a protected folder, or macOS
@@ -118,6 +143,12 @@ origin SHALL be left untouched and the user shown the link.
 - **GIVEN** master has commits after the release tag
 - **WHEN** a git install updates
 - **THEN** HEAD ends at the tag's commit, not at master's head
+
+#### Scenario: Checkout moves only at restart
+- **WHEN** a check finds and verifies a release for a git install
+- **THEN** the checkout is unchanged until the app restarts, and at restart
+  the branch, clean-tree and tag-commit checks run again before the
+  fast-forward
 
 #### Scenario: Tag moved
 - **WHEN** the fetched tag points at a commit other than the manifest's

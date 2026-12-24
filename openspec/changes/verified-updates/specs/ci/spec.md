@@ -37,3 +37,36 @@ action in the release workflow SHALL be pinned by full commit SHA.
 - **THEN** `sign-manifest` declares `environment: release` and
   `permissions: {}`, the secret appears only in the signing step's `env`, and
   every `uses:` names a 40-character commit SHA
+
+### Requirement: Release tags SHALL match the code before signing
+
+The release workflow SHALL refuse to write or sign an update manifest unless
+the tag is `v` followed by `VERSION` from `version.py` (the only version
+source), the tag's YY.MM is within a month of the build date, and the tagged
+commit is on master. It SHALL show the commit and the asset hashes on the
+run's summary before the signing job asks for approval.
+
+#### Scenario: Tag typo
+- **WHEN** `v62.12.1` is pushed while `version.py` says `26.12.1`
+- **THEN** the `update-manifest` job fails and nothing is signed
+
+#### Scenario: Tag on an unmerged commit
+- **WHEN** a `v*` tag points at a commit that is not on master
+- **THEN** the `update-manifest` job fails
+
+### Requirement: Signed build inputs SHALL be pinned
+
+Downloads that end up in auto-installed assets SHALL be pinned: Python
+packages from a lock file installed with `--require-hashes`, appimagetool
+and its runtime by release and SHA-256, and UnRAR for Windows by SHA-256.
+The signing step SHALL produce a prehashed Ed25519 (`ED`) signature or fail.
+
+#### Scenario: A pinned download changes
+- **WHEN** appimagetool, its runtime, UnRAR or a Python package no longer
+  matches its pinned hash
+- **THEN** the build fails before anything is signed
+
+#### Scenario: minisign makes another signature type
+- **WHEN** the installed minisign or the secret key produces anything but a
+  74-byte `ED` signature
+- **THEN** the signing step fails with a message naming the problem

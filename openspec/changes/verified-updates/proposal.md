@@ -43,17 +43,22 @@ system cannot update itself. This change keeps that and makes it safe.
   and the SHA-256 all check out.
 - Binary installs (AppImage via `$APPIMAGE`, portable `FlintWave-Flash.exe` in a
   writable folder) download into a private `mkdtemp` folder, stage atomically
-  next to the binary, keep the old binary as `<name>.old`, and roll back if
-  the new one exits before it reports a successful start.
+  next to the binary, keep the old binary as `<name>.old` until the new one
+  has started, and roll back if the new one exits before it reports a
+  successful start; a rolled-back version is never retried automatically.
 - Git installs fetch only the release tag into a private ref, check its commit
   against the signed manifest, and fast-forward the default branch to that
-  commit. Local changes, another branch or a detached HEAD: hands off, link.
+  commit when the app restarts. Local changes, another branch or a detached
+  HEAD: hands off, link.
 - Flatpak, deb/rpm, the installer copy in Program Files, macOS, and any failed
   check get the existing "Update Available" link.
 - The release workflow builds, writes the manifest and `SHA256SUMS`, signs in
   a separate job in the `release` environment with the `UPDATE_SIGNING_KEY`
   secret, verifies the result with the app's own code and keys, then
-  publishes. All actions are pinned by full commit SHA.
+  publishes. All actions are pinned by full commit SHA. The tag must match
+  `version.py` (the single version source), the build date and master, and
+  the build inputs (Python packages, appimagetool and its runtime, UnRAR for
+  Windows) are pinned by hash.
 - `tools/make_update_keys.sh` lets the owner make the keys locally. No real key
   is generated or committed by this change; the public keys in `updater.py`
   are clearly marked placeholders.

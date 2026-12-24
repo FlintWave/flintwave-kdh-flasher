@@ -67,9 +67,14 @@ There is no formatter or linter gate for Python; match the surrounding code.
 - **Firmware safety is not negotiable:** downloads stay HTTPS-only, on the
   domain allowlist, and SHA-256 pinned; the flasher never guesses between
   multiple firmware files.
-- **Versions** are `YY.MM.N`; maintainers bump them and write the
-  `CHANGELOG.md` section at release time. Workflow changes must pass
-  `actionlint`.
+- **Versions** are `YY.MM.N`; maintainers bump `VERSION` in `version.py`
+  (the only place it is written) and write the `CHANGELOG.md` section at
+  release time. The release workflow refuses a tag that is not `v` + that
+  value. Workflow changes must pass `actionlint`.
+- **Build dependencies** for the release binaries are locked with hashes in
+  `packaging/requirements-build.txt`. To change one, edit
+  `packaging/requirements-build.in` and regenerate the lock with the command
+  at the top of that file.
 
 ## Translations
 
