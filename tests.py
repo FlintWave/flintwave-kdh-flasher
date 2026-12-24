@@ -4056,5 +4056,45 @@ class TestFirmwareFileMatch(unittest.TestCase):
         self.assertEqual(f.value, "/d/mine.kdhx")
 
 
+class TestCloseDuringFlash(unittest.TestCase):
+    """Fix 3: the window refuses to close while a flash is writing."""
+
+    def test_veto_only_while_flashing_and_vetoable(self):
+        from gui_workflow import should_veto_close as v
+        self.assertTrue(v(True, "flashing", True))
+        self.assertFalse(v(True, "flashing", False))   # forced close
+        self.assertFalse(v(False, "flashing", True))
+        self.assertFalse(v(True, "downloading", True))
+        self.assertFalse(v(False, None, True))
+
+    def test_frame_on_close_vetoes(self):
+        try:
+            import wx
+            import gui_main
+        except ImportError:
+            self.skipTest("wx not available")
+        shown = []
+        saved = gui_main.wx.MessageBox
+        gui_main.wx.MessageBox = lambda *a, **k: shown.append(a)
+        try:
+            ev = types.SimpleNamespace(
+                vetoed=False, skipped=False, CanVeto=lambda: True)
+            ev.Veto = lambda: setattr(ev, "vetoed", True)
+            ev.Skip = lambda: setattr(ev, "skipped", True)
+            fake = types.SimpleNamespace(_busy=True, _busy_state="flashing",
+                                         _closing=False)
+            gui_main.FlasherFrame._on_close(fake, ev)
+            self.assertTrue(ev.vetoed)
+            self.assertFalse(ev.skipped)
+            self.assertFalse(fake._closing)
+            self.assertEqual(len(shown), 1)
+            fake._busy = False
+            gui_main.FlasherFrame._on_close(fake, ev)
+            self.assertTrue(ev.skipped)
+            self.assertTrue(fake._closing)
+        finally:
+            gui_main.wx.MessageBox = saved
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

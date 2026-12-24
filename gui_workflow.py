@@ -106,3 +106,9 @@ def check_firmware_file(path, radio):
     if not fnmatch.fnmatchcase(name, pattern):
         return FILE_WRONG_PATTERN
     return FILE_OK
+
+
+def should_veto_close(busy, busy_state, can_veto):
+    """True when a window close must be refused: a flash is writing to a radio
+    and the close event can be vetoed (a forced close, e.g. logout, cannot)."""
+    return bool(can_veto) and bool(busy) and busy_state == "flashing"

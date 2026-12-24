@@ -287,5 +287,7 @@
   "safety.file_wrong_extension": "The file {file} is not the right type for the {radio}. Flashing firmware made for a different radio can leave it unable to start.\n\nCancel and choose the firmware for this radio, unless you are sure this file is correct.",
   "safety.file_wrong_pattern": "The file {file} does not look like firmware for the {radio} (expected a name like {pattern}). Flashing firmware made for a different radio or variant can leave it unable to start.\n\nCancel and choose the firmware for this radio, unless you are sure this file is correct.",
   "safety.button_flash_this_file": "Flash this file anyway",
-  "safety.log_file_cleared": "Firmware file {file} was cleared because the selected radio changed. Download or choose the firmware for the new radio."
+  "safety.log_file_cleared": "Firmware file {file} was cleared because the selected radio changed. Download or choose the firmware for the new radio.",
+  "safety.close_while_flashing_title": "Flash in progress",
+  "safety.close_while_flashing_body": "A flash is still writing to the radio. Closing now stops it part way and can leave the radio unable to start.\n\nWait until the Log says the flash is complete or has failed, then close the app."
 }

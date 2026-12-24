@@ -26,6 +26,7 @@ from gui_dialogs import (
 )
 from gui_themes import apply_theme, THEME_PALETTES, MOCHA_PALETTE
 from gui_themes import _walk as _theme_walk, _style_widget as _theme_style_widget
+from gui_workflow import should_veto_close
 from gui_workflow import (
     compute_gates,
     HINT_STATES as WORKFLOW_HINT_STATES,
@@ -1146,6 +1147,16 @@ class FlasherFrame(wx.Frame):
         self.download._do_restart()
 
     def _on_close(self, event):
+        # Closing mid-flash kills the worker and can leave the radio without
+        # a bootable image: refuse while a flash runs (when the close can be
+        # vetoed) and say why.
+        if should_veto_close(self._busy, getattr(self, "_busy_state", None),
+                             event.CanVeto()):
+            event.Veto()
+            wx.MessageBox(t("safety.close_while_flashing_body"),
+                          t("safety.close_while_flashing_title"),
+                          wx.OK | wx.ICON_WARNING, self)
+            return
         # Signal the daemon background loops (port poll, update check) to stop
         # touching the frame, then let the default close proceed.
         self._closing = True
