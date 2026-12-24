@@ -3,7 +3,7 @@
 - [x] Research (esptool, avrdude, update verification conventions)
 - [x] OpenSpec proposal, design, spec delta
 - [x] 1. Stale firmware file: clear on radio change, file/radio match check with override
-- [ ] 2. Immutable FlashJob passed to workers
+- [x] 2. Immutable FlashJob passed to workers
 - [ ] 3. Veto close while flashing
 - [ ] 4. Updater: busy check, mkstemp, SHA256SUMS verification, git consent, workflow
 - [ ] 5. Radtel scrape: notice only, background, cached failures

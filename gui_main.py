@@ -1308,14 +1308,14 @@ class FlasherFrame(wx.Frame):
     def on_flash(self, event):
         self.flash.on_flash(event)
 
-    def _batch_flash_thread(self, selected_idxs, firmware_path):
-        self.flash.batch_flash_thread(selected_idxs, firmware_path)
+    def _batch_flash_thread(self, job):
+        self.flash.batch_flash_thread(job)
 
     def _prompt_continue_batch(self, port, err):
         return self.flash.prompt_continue_batch(port, err)
 
-    def _flash_thread(self, port, firmware_path, handset_idx=None):
-        self.flash.flash_thread(port, firmware_path, handset_idx)
+    def _flash_thread(self, job):
+        self.flash.flash_thread(job)
 
     def _flash_thread_btf(self, port, firmware_path, handset_idx, radio):
         self.flash.flash_thread_btf(port, firmware_path, handset_idx, radio)
@@ -1381,8 +1381,8 @@ class FlasherFrame(wx.Frame):
     def on_dry_run(self, event):
         self.flash.on_dry_run(event)
 
-    def _dryrun_thread(self, firmware_path):
-        self.flash.dryrun_thread(firmware_path)
+    def _dryrun_thread(self, job):
+        self.flash.dryrun_thread(job)
 
     def on_diag(self, event):
         self.flash.on_diag(event)
@@ -1390,8 +1390,8 @@ class FlasherFrame(wx.Frame):
     def on_read_version(self, event):
         self.flash.on_read_version(event)
 
-    def _diag_thread(self, port):
-        self.flash.diag_thread(port)
+    def _diag_thread(self, job):
+        self.flash.diag_thread(job)
 
 
 def detect_os_theme():

@@ -2294,6 +2294,30 @@ class TestFlashControllerWrappers(unittest.TestCase):
             setattr(f, k, v)
         return f
 
+    def _job(self, ctrl, path, selected=()):
+        """Build the FlashJob on the "GUI thread", then make the live selection
+        unreadable: a worker that re-reads it after the job is built fails."""
+        frame = ctrl.frame
+        frame._handset_ports = [{"device": "/dev/mock", "cable": "PC03"}]
+        job = ctrl.make_job(path, selected)
+
+        def _no_reads(*a, **k):
+            raise AssertionError("worker re-read the GUI selection")
+        frame._get_selected_radio = _no_reads
+        frame._handset_ports = None
+        return job
+
+    def test_job_is_immutable_snapshot(self):
+        radio = {"id": "acme-x1", "name": "Acme X1"}
+        frame = self._frame(radio)
+        ctrl = self.gf.FlashController(frame)
+        job = self._job(ctrl, "/x.kdhx", (0,))
+        radio["id"] = "changed"            # later GUI-side mutation
+        self.assertEqual(job.radio["id"], "acme-x1")
+        self.assertEqual(job.ports, ((0, "/dev/mock", "PC03"),))
+        with self.assertRaises(AttributeError):
+            job.firmware_path = "/other"
+
     def _valid_kdh(self, nchunks=2):
         header = struct.pack("<II", 0x200078E0, 0x08001185)
         size = nchunks * 1024
@@ -2314,7 +2338,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         ctrl = self.gf.FlashController(frame)
         engine = self.mb.KDHBootloader()
         with self.mb.patch_serial(self.fw, engine=engine):
-            ctrl.flash_thread("/dev/mock", path, handset_idx=0)
+            ctrl.flash_thread(self._job(ctrl, path, (0,)))
         self.assertTrue(engine.finished)
         self.assertEqual(engine.reassembled_firmware(), firmware)
         self.assertEqual(frame._terminal_state, "complete")
@@ -2334,7 +2358,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         ctrl = self.gf.FlashController(frame)
         engine = self.mb.KDHBootloader(bad_handshake=True)
         with self.mb.patch_serial(self.fw, engine=engine):
-            ctrl.flash_thread("/dev/mock", path, handset_idx=0)
+            ctrl.flash_thread(self._job(ctrl, path, (0,)))
         self.assertFalse(engine.finished)
         self.assertEqual(frame._terminal_state, "failed")
         self.assertFalse(frame._busy)
@@ -2365,7 +2389,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         engine = self.mb.BTFBootloader()
         with contextlib.redirect_stdout(io.StringIO()):
             with self.mb.patch_serial(self.btf, engine=engine):
-                ctrl.flash_thread("/dev/mock", path, handset_idx=0)
+                ctrl.flash_thread(self._job(ctrl, path, (0,)))
         self.assertTrue(engine.finished)
         self.assertEqual(frame._terminal_state, "complete")
         self.assertFalse(frame._busy)
@@ -2377,7 +2401,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         frame = self._frame(radio, _busy_state="dryrun")
         path = self._write(self._valid_kdh(2), "fw.kdhx")
         ctrl = self.gf.FlashController(frame)
-        ctrl.dryrun_thread(path)
+        ctrl.dryrun_thread(self._job(ctrl, path))
         self.assertEqual(frame._terminal_state, "dryrun_complete")
         self.assertEqual(frame.progress.value, 100)
         self.assertFalse(frame._busy)
@@ -2387,7 +2411,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         frame = self._frame(radio, _busy_state="dryrun")
         path = self._write(b"\x00" * 100, "bad.kdhx")   # too small / bad vectors
         ctrl = self.gf.FlashController(frame)
-        ctrl.dryrun_thread(path)
+        ctrl.dryrun_thread(self._job(ctrl, path))
         self.assertEqual(frame._terminal_state, "failed")
         self.assertFalse(frame._busy)
 
@@ -2398,7 +2422,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         ctrl = self.gf.FlashController(frame)
         engine = self.mb.KDHBootloader()
         with self.mb.patch_serial(self.fw, engine=engine):
-            ctrl.diag_thread("/dev/mock")
+            ctrl.diag_thread(self._job(ctrl, "", (0,)))
         self.assertEqual(frame._terminal_state, "diag_complete")
         self.assertEqual(frame.progress.value, 100)
         self.assertFalse(frame._busy)
@@ -2409,7 +2433,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         ctrl = self.gf.FlashController(frame)
         engine = self.mb.BTFBootloader()
         with self.mb.patch_serial(self.btf, engine=engine):
-            ctrl.diag_thread("/dev/mock")
+            ctrl.diag_thread(self._job(ctrl, "", (0,)))
         # A BTF radio answers CMD_PROBE; the diag path dispatched through
         # _driver_for must send the BTF probe, not the KDH handshake.
         self.assertEqual(engine.commands_seen()[0], self.btf.CMD_PROBE)
@@ -2420,7 +2444,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         frame = self._frame(radio, _busy_state="diagnostics")
         ctrl = self.gf.FlashController(frame)
         with self.mb.patch_serial(self.fw, engine=self._SilentEngine()):
-            ctrl.diag_thread("/dev/mock")
+            ctrl.diag_thread(self._job(ctrl, "", (0,)))
         self.assertEqual(frame._terminal_state, "failed")
         self.assertFalse(frame._busy)
 

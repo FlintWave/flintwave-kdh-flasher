@@ -48,6 +48,7 @@ definition.
 
 import os
 import threading
+from collections import namedtuple
 
 try:
     import wx
@@ -68,6 +69,14 @@ from gui_workflow import check_firmware_file
 from gui_handset import (
     STATUS_FLASHING, STATUS_DONE, STATUS_FAILED, STATUS_SKIPPED,
 )
+
+
+# Everything a worker needs, resolved once on the GUI thread before the thread
+# starts. Workers read only this, never the live selection widgets, so a radio
+# or handset change after the confirm dialog cannot reach a running flash.
+#   ports: tuple of (handset_idx, device, cable)
+FlashJob = namedtuple(
+    "FlashJob", ["radio", "driver", "firmware_path", "ports", "latest_version"])
 
 
 class FlashController:
@@ -121,6 +130,23 @@ class FlashController:
             # Re-apply workflow gating so we don't enable buttons that
             # should still be locked (e.g. Flash without a handset selected).
             wx.CallAfter(frame._update_workflow_gating)
+
+    def make_job(self, firmware_path, selected=()):
+        """Resolve the selection into an immutable FlashJob (GUI thread only)."""
+        frame = self.frame
+        radio = frame._get_selected_radio()
+        ports = tuple(
+            (idx, frame._handset_ports[idx]["device"],
+             frame._handset_ports[idx].get("cable", ""))
+            for idx in selected)
+        latest = None
+        if radio:
+            try:
+                _, latest = frame._get_firmware_url_and_version(radio)
+            except Exception:
+                latest = None
+        return FlashJob(dict(radio) if radio else None, frame._driver_for(radio),
+                        firmware_path, ports, latest)
 
     # ------------------------------------------------------------------
     # Installed-version knowledge
@@ -337,27 +363,26 @@ class FlashController:
         self.set_buttons(False)
         frame._set_hint("flashing")
 
+        job = self.make_job(firmware_path, selected)
         if len(selected) == 1:
-            port = frame._handset_ports[selected[0]]["device"]
-            threading.Thread(target=self.flash_thread,
-                             args=(port, firmware_path, selected[0]),
+            threading.Thread(target=self.flash_thread, args=(job,),
                              daemon=True).start()
         else:
-            threading.Thread(target=self.batch_flash_thread,
-                             args=(list(selected), firmware_path),
+            threading.Thread(target=self.batch_flash_thread, args=(job,),
                              daemon=True).start()
 
-    def batch_flash_thread(self, selected_idxs, firmware_path):
+    def batch_flash_thread(self, job):
         """Sequentially flash the same firmware to every checked handset.
 
         On per-port failure: prompt user to skip + continue or stop. Marks
         each row's Status (Flashing… → Done/Failed/Skipped) and Progress.
         """
         frame = self.frame
-        radio = frame._get_selected_radio()
+        firmware_path = job.firmware_path
+        selected_idxs = [p[0] for p in job.ports]
 
         # Validate firmware once up front
-        driver = frame._driver_for(radio)
+        driver = job.driver
         try:
             with open(firmware_path, "rb") as f:
                 firmware_bytes = f.read()
@@ -372,17 +397,15 @@ class FlashController:
         total = len(selected_idxs)
         succeeded = failed = skipped = 0
         try:
-            for n, idx in enumerate(selected_idxs):
-                entry = frame._handset_ports[idx]
-                port = entry["device"]
+            for n, (idx, port, cable) in enumerate(job.ports):
                 wx.CallAfter(frame._set_handset_status, idx, STATUS_FLASHING)
                 wx.CallAfter(frame._set_handset_progress, idx, "0%")
                 self.log_msg(t("log.batch_start").format(
-                    n=n + 1, total=total, port=port, cable=entry['cable']))
+                    n=n + 1, total=total, port=port, cable=cable))
 
-                def log_cb(msg, _idx=idx):
+                def log_cb(msg, _port=port):
                     self.log_msg(t("log.batch_per_port").format(
-                        port=frame._handset_ports[_idx]['device'], message=msg))
+                        port=_port, message=msg))
 
                 def progress_cb(pct, _idx=idx):
                     pct_int = int(pct)
@@ -444,9 +467,11 @@ class FlashController:
         ev.wait()
         return choice["continue"]
 
-    def flash_thread(self, port, firmware_path, handset_idx=None):
+    def flash_thread(self, job):
         frame = self.frame
-        radio = frame._get_selected_radio()
+        radio = job.radio
+        firmware_path = job.firmware_path
+        handset_idx, port, _cable = job.ports[0]
         radio_name = radio["name"] if radio else t("fallback.radio_unknown")
 
         # BTF (RT-950 Pro) uses a different on-the-wire protocol than KDH;
@@ -530,7 +555,7 @@ class FlashController:
                     # succeeded on the radio.
                     pass
                 # Compare against latest known
-                _, latest_ver = frame._get_firmware_url_and_version(radio)
+                latest_ver = job.latest_version
                 if latest_ver and file_version:
                     # None = different numbering schemes: say nothing
                     cmp = fv.compare_versions(file_version, latest_ver)
@@ -739,9 +764,10 @@ class FlashController:
         frame._terminal_state = None
         self.set_buttons(False)
         frame._set_hint("dryrun")
-        threading.Thread(target=self.dryrun_thread, args=(firmware_path,), daemon=True).start()
+        job = self.make_job(firmware_path)
+        threading.Thread(target=self.dryrun_thread, args=(job,), daemon=True).start()
 
-    def dryrun_thread(self, firmware_path):
+    def dryrun_thread(self, job):
         # Both protocols delegate to their driver's dry_run (packet-build
         # validation + CRC self-checks; no serial). The KDH path used to
         # hand-roll that validation/packet-build loop inline here — the same
@@ -750,8 +776,8 @@ class FlashController:
         # fw.dry_run(log_cb=…) exactly as the BTF branch already routed through
         # fw_btf.dry_run, selected via the frame's _driver_for dispatch.
         frame = self.frame
-        radio = frame._get_selected_radio()
-        driver = frame._driver_for(radio)
+        firmware_path = job.firmware_path
+        driver = job.driver
         try:
             self.log_msg(t("log.dryrun_header"))
             self.log_msg("")
@@ -783,7 +809,7 @@ class FlashController:
                           t("dialog.error_no_handset_title"),
                           wx.OK | wx.ICON_ERROR)
             return
-        port = frame._handset_ports[selected[0]]["device"]
+        job = self.make_job("", selected[:1])
 
         frame.log.Clear()
         frame.progress.SetValue(0)
@@ -792,10 +818,11 @@ class FlashController:
         frame._terminal_state = None
         self.set_buttons(False)
         frame._set_hint("diagnostics")
-        threading.Thread(target=self.diag_thread, args=(port,), daemon=True).start()
+        threading.Thread(target=self.diag_thread, args=(job,), daemon=True).start()
 
-    def diag_thread(self, port):
+    def diag_thread(self, job):
         frame = self.frame
+        port = job.ports[0][1]
         try:
             self.log_msg(t("log.diag_running").format(port=port))
             self.log_msg("")
@@ -807,8 +834,7 @@ class FlashController:
             # through _driver_for so a BTF radio (RT-950 Pro) still gets its
             # CMD_PROBE rather than the KDH handshake; the driver returns the
             # raw exchange and the GUI formats the i18n log lines below.
-            driver = frame._driver_for(frame._get_selected_radio())
-            info = driver.diagnostic_probe(port)
+            info = job.driver.diagnostic_probe(port)
 
             self.log_msg(t("log.diag_serial_info").format(
                 baud=info["baudrate"], dtr=info["dtr"], rts=info["rts"]))
