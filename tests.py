@@ -3410,5 +3410,472 @@ class TestSerialPerms(unittest.TestCase):
         self.assertEqual(r.state, self.sp.UNKNOWN)
 
 
+class _FakeClock:
+    """Deterministic clock: advances ``step`` seconds on every call."""
+
+    def __init__(self, step=0.0):
+        self.t = 0.0
+        self.step = step
+
+    def __call__(self):
+        self.t += self.step
+        return self.t
+
+
+def _radio_entry(rid):
+    with open(os.path.join(os.path.dirname(__file__), "radios.json")) as f:
+        return next(r for r in json.load(f)["radios"] if r["id"] == rid)
+
+
+class TestVersionReadCapabilities(unittest.TestCase):
+    """radios.json capability fields for version detection."""
+
+    def setUp(self):
+        with open(os.path.join(os.path.dirname(__file__), "radios.json")) as f:
+            self.radios = json.load(f)["radios"]
+
+    def test_every_clone_method_ships_unverified(self):
+        import radio_version as rv
+        for r in self.radios:
+            method = r.get("version_read", "none")
+            self.assertIn(method, ("none",) + rv.METHODS, r["id"])
+            if method != "none":
+                self.assertIs(r.get("version_read_verified"), False,
+                              f"{r['id']}: clone read must ship unverified")
+                self.assertIsNotNone(rv.CloneSpec.from_radio(r), r["id"])
+
+    def test_expected_radios_declare_methods(self):
+        got = {r["id"]: r.get("version_read", "none") for r in self.radios}
+        for rid in ("bf-f8hp-pro", "bf-f8hp-pro-nrfb", "uv-25-pro"):
+            self.assertEqual(got[rid], "clone_block")
+        for rid in ("rt-470", "a36plus"):
+            self.assertEqual(got[rid], "clone_ident")
+        for rid in ("rt-490", "rt-950-pro", "generic"):
+            self.assertEqual(got[rid], "none")
+
+    def test_ambiguous_fingerprint_not_in_any_table(self):
+        for rid in ("rt-470", "a36plus"):
+            fps = _radio_entry(rid)["clone"]["fingerprints"]
+            self.assertNotIn("0000004200 20F004".replace(" ", ""), fps)
+
+    def test_malformed_clone_spec_is_rejected(self):
+        import radio_version as rv
+        r = dict(_radio_entry("rt-470"))
+        r["clone"] = {"magic": "X", "baud": 0}
+        self.assertIsNone(rv.CloneSpec.from_radio(r))
+        self.assertIsNone(rv.CloneSpec.from_radio({"version_read": "none"}))
+
+    def test_screen_hint_for_bf_f8hp_pro(self):
+        import radio_version as rv
+        self.assertEqual(rv.screen_hint_key(_radio_entry("bf-f8hp-pro")),
+                         "version.hint.bf-f8hp-pro")
+        self.assertEqual(rv.screen_hint_key(_radio_entry("rt-470")),
+                         "version.hint.generic")
+
+
+class TestReadInstalledVersion(unittest.TestCase):
+    """radio_version.read_installed_version against FakeCloneRadio."""
+
+    def setUp(self):
+        import mock_bootloader as mb
+        import radio_version as rv
+        self.mb, self.rv = mb, rv
+        self.nosleep = lambda s: None
+
+    def _run(self, radio_id, fake, **kw):
+        radio = dict(_radio_entry(radio_id))
+        kw.setdefault("experimental", True)
+        return self.rv.read_installed_version(
+            radio, "/dev/fake", io=fake, sleep=self.nosleep, **kw)
+
+    def test_clone_block_reads_version(self):
+        fake = self.mb.FakeCloneRadio.uv17pro(version=b"V0.53")
+        res = self._run("bf-f8hp-pro", fake)
+        self.assertEqual(res.version, "0.53")
+        self.assertEqual(res.source, "radio")
+        self.assertEqual(res.confidence, "read")
+        self.assertTrue(res.unconfirmed)
+        fake.assert_clean()
+
+    def test_clone_block_nrfb_and_uv25(self):
+        for rid, magic in (("bf-f8hp-pro-nrfb", b"PROGRAMBF5RTECHU"),
+                           ("uv-25-pro", b"PROGRAMBFNORMALU")):
+            fake = self.mb.FakeCloneRadio.uv17pro(magic=magic, version=b"0.23")
+            self.assertEqual(self._run(rid, fake).version, "0.23")
+            fake.assert_clean()
+
+    def test_clone_block_non_version_field_is_unknown(self):
+        fake = self.mb.FakeCloneRadio.uv17pro(version=b"\xff\xfe garbage")
+        self.assertIsNone(self._run("bf-f8hp-pro", fake))
+        fake.assert_clean()
+        fake = self.mb.FakeCloneRadio.uv17pro(version=b"")
+        self.assertIsNone(self._run("bf-f8hp-pro", fake))
+        fake.assert_clean()
+
+    def test_clone_ident_known_fingerprints(self):
+        cases = [("rt-470", b"PROGRAMJC81U", "000000 3A 00 20 E8 04", "1.25A"),
+                 ("rt-470", b"PROGRAMJC81U", "000000 36 00 20 DC 04", "2.13A"),
+                 ("a36plus", b"PROGRAMJC37U", "000000 FA 00 20 40 05", "1.4")]
+        for rid, magic, fp, want in cases:
+            fake = self.mb.FakeCloneRadio.jc8810(
+                magic=magic, fingerprint=bytes.fromhex(fp.replace(" ", "")))
+            res = self._run(rid, fake)
+            self.assertEqual(res.version, want)
+            self.assertEqual(res.confidence, "table")
+            fake.assert_clean()
+
+    def test_clone_ident_unknown_and_ambiguous_fingerprint(self):
+        for fp in ("000000 42 00 20 F0 04", "01 02 03 04 05 06 07 08"):
+            for rid, magic in (("rt-470", b"PROGRAMJC81U"),
+                               ("a36plus", b"PROGRAMJC37U")):
+                fake = self.mb.FakeCloneRadio.jc8810(
+                    magic=magic, fingerprint=bytes.fromhex(fp.replace(" ", "")))
+                self.assertIsNone(self._run(rid, fake), (rid, fp))
+                fake.assert_clean()
+
+    def test_wrong_magic_silence_and_partial_reply(self):
+        # radio expects a different magic -> never ACKs
+        fake = self.mb.FakeCloneRadio.jc8810(magic=b"PROGRAMXXXXX")
+        fake.allowed = fake.allowed | {b"PROGRAMJC81U"}
+        self.assertIsNone(self._run("rt-470", fake))
+        fake.assert_clean()
+        # fully silent radio
+        fake = self.mb.FakeCloneRadio.jc8810(silent=True)
+        self.assertIsNone(self._run("rt-470", fake))
+        fake.assert_clean()
+        # truncated replies
+        fake = self.mb.FakeCloneRadio.uv17pro(truncate_reply=3)
+        self.assertIsNone(self._run("bf-f8hp-pro", fake))
+        fake.assert_clean()
+
+    def test_attempts_capped_at_three(self):
+        fake = self.mb.FakeCloneRadio.jc8810(silent=True)
+        self.assertIsNone(self._run("rt-470", fake))
+        magics = [w for w in fake.writes if w == b"PROGRAMJC81U"]
+        self.assertEqual(len(magics), self.rv.MAX_ATTEMPTS)
+        self.assertEqual(fake.writes[-1], b"E")
+
+    def test_time_budget_cap_still_sends_exit(self):
+        fake = self.mb.FakeCloneRadio.jc8810(silent=True)
+        # every clock() call burns 1.2 s: budget (3 s) is gone after ~2 calls
+        res = self._run("rt-470", fake, clock=_FakeClock(step=1.2))
+        self.assertIsNone(res)
+        magics = [w for w in fake.writes if w == b"PROGRAMJC81U"]
+        self.assertLess(len(magics), self.rv.MAX_ATTEMPTS)
+        fake.assert_clean()
+
+    def test_unverified_method_never_touches_port_by_default(self):
+        fake = self.mb.FakeCloneRadio.uv17pro()
+        radio = dict(_radio_entry("bf-f8hp-pro"))
+        self.assertIsNone(self.rv.read_installed_version(
+            radio, "/dev/fake", io=fake, sleep=self.nosleep))
+        self.assertEqual(fake.writes, [])
+        # even if serial.Serial would be opened: no io injected, no open
+        import types as _t
+        opened = []
+        fake_serial = _t.ModuleType("serial")
+        fake_serial.Serial = lambda *a, **k: opened.append(a)
+        fake_serial.SerialException = Exception
+        old = sys.modules.get("serial")
+        sys.modules["serial"] = fake_serial
+        try:
+            self.assertIsNone(self.rv.read_installed_version(radio, "/dev/x"))
+        finally:
+            if old is None:
+                del sys.modules["serial"]
+            else:
+                sys.modules["serial"] = old
+        self.assertEqual(opened, [])
+
+    def test_verified_flag_enables_default_path(self):
+        fake = self.mb.FakeCloneRadio.uv17pro(version=b"V0.44")
+        radio = dict(_radio_entry("bf-f8hp-pro"), version_read_verified=True)
+        res = self.rv.read_installed_version(
+            radio, "/dev/fake", io=fake, sleep=self.nosleep)
+        self.assertEqual(res.version, "0.44")
+        self.assertFalse(res.unconfirmed)
+        fake.assert_clean()
+
+    def test_radio_without_method_returns_none_untouched(self):
+        fake = self.mb.FakeCloneRadio.jc8810()
+        for rid in ("rt-490", "rt-950-pro", "generic"):
+            self.assertIsNone(self.rv.read_installed_version(
+                dict(_radio_entry(rid)), "/dev/fake", io=fake,
+                experimental=True, sleep=self.nosleep))
+        self.assertEqual(fake.writes, [])
+
+    def test_closes_port_it_opened_but_not_injected(self):
+        fake = self.mb.FakeCloneRadio.jc8810()
+        self._run("rt-470", fake)
+        self.assertFalse(fake.closed)  # injected io is the caller's
+
+    def test_exception_mid_read_still_sends_exit(self):
+        fake = self.mb.FakeCloneRadio.uv17pro()
+        real_read = fake.read
+        calls = {"n": 0}
+
+        def boom(n=1):
+            calls["n"] += 1
+            if calls["n"] == 3:
+                raise OSError("cable pulled")
+            return real_read(n)
+        fake.read = boom
+        self.assertIsNone(self._run("bf-f8hp-pro", fake))
+        fake.assert_clean()
+
+    def test_permission_error_propagates_after_exit(self):
+        fake = self.mb.FakeCloneRadio.jc8810()
+
+        def deny(n=1):
+            raise PermissionError("denied")
+        fake.read = deny
+        with self.assertRaises(PermissionError):
+            self._run("rt-470", fake)
+        self.assertEqual(fake.writes[-1], b"E")
+
+
+class TestReadOnlyAllowList(unittest.TestCase):
+    """Only allow-listed bytes may ever reach the port."""
+
+    def setUp(self):
+        import mock_bootloader as mb
+        import radio_version as rv
+        self.mb, self.rv = mb, rv
+
+    def _guard(self, rid):
+        spec = self.rv.CloneSpec.from_radio(_radio_entry(rid))
+        fake = self.mb.FakeCloneRadio.uv17pro()
+        return spec, fake, self.rv.GuardedPort(fake, spec.allowed_writes())
+
+    def test_exact_allow_list_uv17pro(self):
+        spec = self.rv.CloneSpec.from_radio(_radio_entry("bf-f8hp-pro"))
+        self.assertEqual(spec.allowed_writes(), frozenset({
+            b"PROGRAMBF5RTECHU", b"\x46", b"\x4d", b"E", b"\x06",
+            b"S\x1e\xc0\x40", b"S\x1e\x80\x40"}))
+
+    def test_exact_allow_list_jc8810(self):
+        for rid, magic in (("rt-470", b"PROGRAMJC81U"),
+                           ("a36plus", b"PROGRAMJC37U")):
+            spec = self.rv.CloneSpec.from_radio(_radio_entry(rid))
+            self.assertEqual(spec.allowed_writes(),
+                             frozenset({magic, b"\x46", b"E"}))
+
+    def test_write_commands_raise_before_reaching_port(self):
+        _, fake, guard = self._guard("bf-f8hp-pro")
+        bad = [b"W\x1e\xc0\x40" + bytes(64),      # write-block frame
+               b"S\x00\x00\x40",                  # read of an unlisted address
+               b"S\x1e\xc0\x41",                  # right address, wrong size
+               b"\xaa\x01\x00\x00\x00\x00\x00\xef",  # KDH bootloader frame
+               b"PROGRAMBF5RTECHU\x00", b"", b"EE", b"R", b"\x57"]
+        for data in bad:
+            with self.assertRaises(self.rv.ReadOnlyViolation, msg=data):
+                guard.write(data)
+        self.assertEqual(fake.writes, [])
+        self.assertEqual(fake.violations, [])
+
+    def test_bootloader_bytes_not_allowed_for_any_family(self):
+        import flash_firmware as fwm
+        frames = [fwm.build_packet(fwm.CMD_HANDSHAKE, 0, b"BOOTLOADER"),
+                  fwm.build_packet(fwm.CMD_INTO_BOOT, 0)]
+        for rid in ("bf-f8hp-pro", "uv-25-pro", "rt-470", "a36plus"):
+            allowed = self.rv.CloneSpec.from_radio(_radio_entry(rid)).allowed_writes()
+            for fr in frames:
+                self.assertNotIn(fr, allowed)
+
+    def test_violation_mid_query_still_sends_exit(self):
+        # Simulate a regression: a query that tries a forbidden write.
+        spec = self.rv.CloneSpec.from_radio(_radio_entry("rt-470"))
+        orig = self.rv._Query.handshake
+        fake = self.mb.FakeCloneRadio.jc8810()
+
+        def bad_handshake(self_q):
+            self_q.port.write(b"W\x00\x00\x40")
+        self.rv._Query.handshake = bad_handshake
+        try:
+            with self.assertRaises(self.rv.ReadOnlyViolation):
+                self.rv.read_installed_version(
+                    dict(_radio_entry("rt-470")), "/dev/fake", io=fake,
+                    experimental=True, sleep=lambda s: None)
+        finally:
+            self.rv._Query.handshake = orig
+        self.assertEqual(fake.violations, [])   # never reached the fake
+        self.assertEqual(fake.writes[-1], b"E")
+        self.assertIsNotNone(spec)
+
+    def test_fake_itself_flags_missing_exit(self):
+        fake = self.mb.FakeCloneRadio.jc8810()
+        fake.write(b"PROGRAMJC81U")
+        with self.assertRaises(AssertionError):
+            fake.assert_clean()
+        fake.write(b"E")
+        fake.assert_clean()
+
+    def test_fake_rejects_unlisted_bytes(self):
+        fake = self.mb.FakeCloneRadio.jc8810()
+        with self.assertRaises(AssertionError):
+            fake.write(b"W")
+        self.assertEqual(fake.violations, [b"W"])
+
+
+class TestVersionPolicy(unittest.TestCase):
+    """Comparison policy table (radio_version.decide)."""
+
+    def setUp(self):
+        import radio_version as rv
+        self.rv = rv
+
+    def test_policy_table(self):
+        rv = self.rv
+        table = [
+            ("0.53", "0.44", rv.PROCEED),
+            ("0.53", "0.53", rv.SAME),
+            ("V0.53", "0.53", rv.SAME),
+            ("0.44", "0.53", rv.OLDER),
+            ("2.13C", "2.13A", rv.PROCEED),
+            ("1.25a", "1.0.7", rv.INCOMPARABLE),
+            ("1.0.7", "1.25a", rv.INCOMPARABLE),
+            ("0.53", None, rv.UNKNOWN),
+            ("0.53", "", rv.UNKNOWN),
+            (None, "0.53", rv.UNKNOWN),
+            ("0.53", "garbage", rv.INCOMPARABLE),
+            ("garbage", "0.53", rv.INCOMPARABLE),
+        ]
+        for selected, installed, want in table:
+            self.assertEqual(rv.decide(selected, installed), want,
+                             (selected, installed))
+
+    def test_accepts_installed_version_objects(self):
+        rv = self.rv
+        inst = rv.InstalledVersion("0.53", rv.SOURCE_USER, rv.CONF_ENTERED)
+        self.assertEqual(rv.decide("0.53", inst), rv.SAME)
+        self.assertEqual(rv.decide("0.44", inst), rv.OLDER)
+        self.assertEqual(rv.decide("0.54", inst), rv.PROCEED)
+
+
+class TestInstalledVersionState(unittest.TestCase):
+    """User-entered version persistence and source priority."""
+
+    def setUp(self):
+        import firmware_manifest as fm_mod
+        self.fm = fm_mod
+        self._orig = (fm_mod.STATE_FILE, fm_mod.STATE_DIR)
+        self._tmpdir = tempfile.mkdtemp()
+        fm_mod.STATE_FILE = os.path.join(self._tmpdir, "state.json")
+        fm_mod.STATE_DIR = self._tmpdir
+
+    def tearDown(self):
+        import shutil
+        self.fm.STATE_FILE, self.fm.STATE_DIR = self._orig
+        shutil.rmtree(self._tmpdir, ignore_errors=True)
+
+    def test_user_version_roundtrip_per_radio(self):
+        fm = self.fm
+        self.assertIsNone(fm.get_user_version("rt-470"))
+        fm.set_user_version("rt-470", " 2.11A ")
+        fm.set_user_version("bf-f8hp-pro", "0.44")
+        self.assertEqual(fm.get_user_version("rt-470"), "2.11A")
+        self.assertEqual(fm.get_user_version("bf-f8hp-pro"), "0.44")
+        fm.set_user_version("rt-470", "")
+        self.assertIsNone(fm.get_user_version("rt-470"))
+        self.assertEqual(fm.get_user_version("bf-f8hp-pro"), "0.44")
+
+    def test_malformed_state_is_ignored(self):
+        fm = self.fm
+        fm._save_state({"installed_versions": ["nope"]})
+        self.assertIsNone(fm.get_user_version("x"))
+        fm.set_user_version("x", "1.0")
+        self.assertEqual(fm.get_user_version("x"), "1.0")
+
+    def test_successful_flash_replaces_user_version(self):
+        fm = self.fm
+        fm.set_user_version("bf-f8hp-pro", "0.44")
+        fm.record_flash("bf-f8hp-pro", "0.53", "ab" * 32)
+        self.assertIsNone(fm.get_user_version("bf-f8hp-pro"))
+        self.assertEqual(fm.get_last_flashed("bf-f8hp-pro")["version"], "0.53")
+
+    def test_resolve_priority(self):
+        rv, fm = __import__("radio_version"), self.fm
+        self.assertIsNone(rv.resolve_installed("bf-f8hp-pro"))
+        fm.record_flash("bf-f8hp-pro", "0.44", "ab" * 32)
+        got = rv.resolve_installed("bf-f8hp-pro")
+        self.assertEqual((got.version, got.source), ("0.44", "last_flashed"))
+        fm.set_user_version("bf-f8hp-pro", "0.50")
+        got = rv.resolve_installed("bf-f8hp-pro")
+        self.assertEqual((got.version, got.source), ("0.50", "user"))
+        read = rv.InstalledVersion("0.53", rv.SOURCE_RADIO, rv.CONF_READ)
+        self.assertEqual(rv.resolve_installed("bf-f8hp-pro", read), read)
+
+
+class TestOlderVersionsManifest(unittest.TestCase):
+    """firmware_manifest older_versions parsing and old-accessor compat."""
+
+    GOOD = {"version": "0.44",
+            "url": "https://baofengtech.com/wp-content/uploads/2025/04/x.zip",
+            "sha256": "ab" * 32, "notes": "n", "date": "2025-04"}
+
+    def _manifest(self, older):
+        return {"bf-f8hp-pro": {
+            "firmware_version": "0.53",
+            "firmware_url": "https://baofengtech.com/wp-content/uploads/2026/01/F8HPPRO-V53-Update-Bundle.zip",
+            "firmware_sha256": "cd" * 32,
+            "release_notes": "latest",
+            "older_versions": older}}
+
+    def test_valid_entries_parse_and_sort_newest_first(self):
+        import firmware_manifest as fm_mod
+        e33 = dict(self.GOOD, version="0.33")
+        e52 = dict(self.GOOD, version="V0.52", sha256="AB" * 32, extra="x")
+        got = fm_mod.get_older_versions(
+            "bf-f8hp-pro", self._manifest([e33, self.GOOD, e52]))
+        self.assertEqual([g["version"] for g in got], ["V0.52", "0.44", "0.33"])
+        self.assertEqual(got[0]["sha256"], "ab" * 32)
+        self.assertNotIn("extra", got[0])
+
+    def test_malformed_entries_dropped_rest_load(self):
+        import firmware_manifest as fm_mod
+        bad = [
+            {k: v for k, v in self.GOOD.items() if k != "sha256"},
+            dict(self.GOOD, sha256="xyz"),
+            dict(self.GOOD, url="http://baofengtech.com/a.zip"),
+            dict(self.GOOD, url="https://evil.example.com/a.zip"),
+            dict(self.GOOD, url="https://baofengtech.com/../a.zip"),
+            dict(self.GOOD, version=""),
+            "not a dict", None, 7,
+        ]
+        got = fm_mod.get_older_versions(
+            "bf-f8hp-pro", self._manifest(bad + [self.GOOD]))
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["version"], "0.44")
+
+    def test_missing_or_bad_key_is_empty_list(self):
+        import firmware_manifest as fm_mod
+        m = self._manifest([])
+        self.assertEqual(fm_mod.get_older_versions("bf-f8hp-pro", m), [])
+        m["bf-f8hp-pro"]["older_versions"] = "nope"
+        self.assertEqual(fm_mod.get_older_versions("bf-f8hp-pro", m), [])
+        del m["bf-f8hp-pro"]["older_versions"]
+        self.assertEqual(fm_mod.get_older_versions("bf-f8hp-pro", m), [])
+        self.assertEqual(fm_mod.get_older_versions("nope", m), [])
+
+    def test_old_accessor_ignores_older_versions(self):
+        import firmware_manifest as fm_mod
+        m = self._manifest([self.GOOD, {"junk": True}])
+        info = fm_mod.get_radio_firmware_info("bf-f8hp-pro", m)
+        self.assertEqual(info["firmware_version"], "0.53")
+        self.assertEqual(info["firmware_sha256"], "cd" * 32)
+        self.assertEqual(info["firmware_url"], m["bf-f8hp-pro"]["firmware_url"])
+
+    def test_shipped_manifest_older_entries_are_valid(self):
+        import firmware_manifest as fm_mod
+        path = os.path.join(os.path.dirname(__file__), "firmware_manifest.json")
+        with open(path) as f:
+            radios = json.load(f)["radios"]
+        for rid, info in radios.items():
+            raw = info.get("older_versions", [])
+            self.assertIsInstance(raw, list, rid)
+            self.assertEqual(len(fm_mod.get_older_versions(rid, radios)),
+                             len(raw), f"{rid}: malformed older_versions entry")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

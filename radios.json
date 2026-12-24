@@ -15,6 +15,28 @@
       "bootloader_keys": "SK1 + SK2 (top and bottom side buttons, not PTT). Volume to max. Press cable connector firmly into radio and hold pressure during entire flash.",
       "connector": "K1 Kenwood 2-pin",
       "tested": true,
+      "version_read": "clone_block",
+      "version_read_verified": false,
+      "clone": {
+        "magic": "PROGRAMBF5RTECHU",
+        "baud": 115200,
+        "handshake": [
+          {"send": "46", "reply_len": 16},
+          {"send": "4D", "reply_len": 15}
+        ],
+        "block": {
+          "read_cmd": "53",
+          "reply_hdr": "58",
+          "size": 64,
+          "dummy_addr": "0x1E80",
+          "addr": "0x1EC0",
+          "offset": 48,
+          "length": 14
+        },
+        "exit": "45",
+        "source": "CHIRP baofeng_uv17Pro.py / baofeng_common.py (unverified on hardware)"
+      },
+      "version_screen_hint": "bf-f8hp-pro",
       "notes": "Confirmed working on V0.53 firmware. The K1 connector may need firm pressure to maintain the data return contact on the 2.5mm ring. Keep steady pressure on the cable plug during the entire flash process."
     },
     {
@@ -30,6 +52,28 @@
       "bootloader_keys": "SK1 + SK2 (top and bottom side buttons, not PTT). Volume to max. Press cable connector firmly into radio and hold pressure during entire flash.",
       "connector": "K1 Kenwood 2-pin",
       "tested": true,
+      "version_read": "clone_block",
+      "version_read_verified": false,
+      "clone": {
+        "magic": "PROGRAMBF5RTECHU",
+        "baud": 115200,
+        "handshake": [
+          {"send": "46", "reply_len": 16},
+          {"send": "4D", "reply_len": 15}
+        ],
+        "block": {
+          "read_cmd": "53",
+          "reply_hdr": "58",
+          "size": 64,
+          "dummy_addr": "0x1E80",
+          "addr": "0x1EC0",
+          "offset": 48,
+          "length": 14
+        },
+        "exit": "45",
+        "source": "CHIRP baofeng_uv17Pro.py / baofeng_common.py (unverified on hardware)"
+      },
+      "version_screen_hint": "bf-f8hp-pro",
       "notes": "The K1 connector may need firm pressure to maintain the data return contact on the 2.5mm ring. Keep steady pressure on the cable plug during the entire flash process."
     },
     {
@@ -43,6 +87,27 @@
       "bootloader_keys": "SK2 + SK3 (two buttons below PTT)",
       "connector": "K1 Kenwood 2-pin",
       "tested": false,
+      "version_read": "clone_block",
+      "version_read_verified": false,
+      "clone": {
+        "magic": "PROGRAMBFNORMALU",
+        "baud": 115200,
+        "handshake": [
+          {"send": "46", "reply_len": 16},
+          {"send": "4D", "reply_len": 15}
+        ],
+        "block": {
+          "read_cmd": "53",
+          "reply_hdr": "58",
+          "size": 64,
+          "dummy_addr": "0x1E80",
+          "addr": "0x1EC0",
+          "offset": 48,
+          "length": 14
+        },
+        "exit": "45",
+        "source": "CHIRP baofeng_uv17Pro.py / baofeng_common.py (unverified on hardware)"
+      },
       "notes": "Uses same KDH bootloader. Firmware available from baofengradio.com. Do not use if your UV-25 does not have GPS — it will cause the radio to malfunction."
     },
     {
@@ -56,6 +121,24 @@
       "bootloader_keys": "Unknown — check manual",
       "connector": "K1 Kenwood 2-pin",
       "tested": true,
+      "version_read": "clone_ident",
+      "version_read_verified": false,
+      "clone": {
+        "magic": "PROGRAMJC81U",
+        "baud": 57600,
+        "handshake": [
+          {"send": "46", "reply_len": 8}
+        ],
+        "exit": "45",
+        "fingerprints": {
+          "0000003A0020E804": "1.25A",
+          "000000420020EC04": "1.27A",
+          "000000280020D404": "2.00",
+          "0000002C0020D804": "2.11A",
+          "000000360020DC04": "2.13A"
+        },
+        "source": "CHIRP mml_jc8810.py driver comments (unverified on hardware)"
+      },
       "notes": "Uses WLT2000 CPS. KDH bootloader with .kdhx firmware. This URL is for the NEW PCB (V2.13C, AM/FM modulation 18MHz-1000MHz, 8.33kHz air band). Old PCB (10W) uses different firmware — see radtels.com."
     },
     {
@@ -204,6 +287,23 @@
       "bootloader_keys": "Hold both side keys (SK1 + SK2) while powering on. Click Flash Firmware within a few seconds of powering on. The LCD screen will flicker rapidly while the upload is in progress.",
       "connector": "K1 Kenwood 2-pin",
       "tested": true,
+      "version_read": "clone_ident",
+      "version_read_verified": false,
+      "clone": {
+        "magic": "PROGRAMJC37U",
+        "baud": 57600,
+        "handshake": [
+          {"send": "46", "reply_len": 8}
+        ],
+        "exit": "45",
+        "fingerprints": {
+          "0000005A00200805": "1.18",
+          "0000009E00200C05": "1.22",
+          "000000FA00204005": "1.4",
+          "0000009C00200405": "1.26"
+        },
+        "source": "CHIRP mml_jc8810.py driver comments (unverified on hardware)"
+      },
       "notes": "Talkpod A36plus radio using the KDH bootloader. Confirmed working with the A36Plus 5W/SE firmware (V1.26). The A36plus MAX (8W) has its own, separate firmware and is NOT confirmed with this tool — download the file that matches your exact model from the Talkpod firmware page and do not flash 5W/SE firmware to a MAX (or the reverse). More community test reports are welcome."
     },
     {
