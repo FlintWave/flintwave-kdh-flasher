@@ -41,8 +41,9 @@ class Env:
         self.exists = os.path.exists
         self.access = os.access
         self.stat_gid = lambda p: os.stat(p).st_gid
-        self.getgroups = os.getgroups
-        self.getgid = os.getgid
+        # Linux-only os functions: absent on Windows, so default safely.
+        self.getgroups = getattr(os, "getgroups", lambda: [])
+        self.getgid = getattr(os, "getgid", lambda: -1)
         self.group_name = self._real_group_name
         self.username = self._real_username
         self.read_text = self._real_read_text
@@ -156,8 +157,8 @@ def check(candidates=None, env=None):
     ``candidates`` are extra device paths (ports the app already enumerated).
     Never raises: any unexpected failure yields an ``unknown`` result.
     """
-    env = env or Env()
     try:
+        env = env or Env()
         return _check(candidates, env)
     except Exception:
         return PermResult(UNKNOWN)
