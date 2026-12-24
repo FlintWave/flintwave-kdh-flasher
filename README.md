@@ -42,7 +42,7 @@ flatpak install --user FlintWave-Flash-x86_64.flatpak
 flatpak run io.github.flintwave.FlintWaveFlash
 ```
 
-The GNOME runtime is fetched from Flathub on first install. The app has access to serial devices (`--device=all`), but your user must still be allowed to open them: add yourself to the `dialout` group (Debian/Ubuntu) or `uucp` (Fedora/Arch/Bazzite), then log out and back in. The app does not self-update inside Flatpak; install the newer `.flatpak` from the releases page.
+The GNOME runtime is fetched from Flathub on first install. The app has access to serial devices (`--device=all`), but your user must still be allowed to open them: add yourself to the `dialout` group (Debian/Ubuntu/Fedora/Bazzite) or `uucp` (Arch), then log out and back in. The app checks this at startup and shows the commands to run in a terminal on your computer (not inside the sandbox). The app does not self-update inside Flatpak; install the newer `.flatpak` from the releases page.
 
 ### Install from source
 
@@ -63,11 +63,11 @@ cd flintwave-kdh-flasher
 python3 flash_firmware_gui.py
 ```
 
-Add yourself to the `dialout` group for serial port access:
+Add yourself to the serial group for port access (the app checks this at startup and shows the exact commands if it is missing):
 ```
 sudo usermod -aG dialout $USER
 ```
-Log out and back in for the group change to take effect.
+Arch and SteamOS use `uucp` instead of `dialout`. On image-based Fedora (Bazzite, Silverblue, Kinoite) the group exists only in `/usr/lib/group`, so copy it first: `grep -E '^dialout:' /usr/lib/group | sudo tee -a /etc/group`. Log out and back in for the group change to take effect.
 
 #### macOS
 

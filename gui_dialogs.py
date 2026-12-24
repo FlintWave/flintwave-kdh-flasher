@@ -97,7 +97,7 @@ def _apply_direction(window):
 
 def show_about_dialog(frame):
     """Show the About dialog with version, links, and license."""
-    VERSION = "26.12.1"
+    VERSION = "26.12.2"
 
     dlg = wx.Dialog(frame, title=t("dialog.about.title"), size=(420, 440),
                     style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
@@ -289,3 +289,84 @@ def show_test_report_dialog(frame, radio_name, firmware_path, success, error_msg
         status = None
     dlg.Destroy()
     return status
+
+
+def show_serial_permission_dialog(frame, result):
+    """Explain a Linux serial-port permission problem (shown once a session).
+
+    ``result`` is a serial_perms.PermResult. The commands sit in a read-only,
+    focusable multi-line text control (selectable with the keyboard) with a
+    "Copy commands" button. Meaning is carried by text, not colour.
+    """
+    import serial_perms
+    relogin = result.state == serial_perms.NEEDS_RELOGIN
+    dlg = wx.Dialog(frame, title=t("dialog.serialperm.title"),
+                    style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+    dlg.SetMinSize((520, 360))
+    _apply_direction(dlg)
+    ui_font = wx.Font(11, wx.FONTFAMILY_DEFAULT,
+                      wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
+    mono_font = wx.Font(11, wx.FONTFAMILY_TELETYPE,
+                        wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
+    sizer = wx.BoxSizer(wx.VERTICAL)
+
+    parts = [t("dialog.serialperm.body_relogin" if relogin
+               else "dialog.serialperm.body").format(group=result.group)]
+    if result.needs_copy:
+        parts.append(t("dialog.serialperm.image_note").format(group=result.group))
+    if result.flatpak and not relogin:
+        parts.append(t("dialog.serialperm.flatpak_note"))
+    body = wx.StaticText(dlg, label="\n\n".join(parts))
+    body.SetFont(ui_font)
+    body.Wrap(480)
+    sizer.Add(body, 0, wx.EXPAND | wx.ALL, 15)
+
+    cmd_ctrl = None
+    copy_btn = None
+    if not relogin:
+        label = wx.StaticText(dlg, label=t("dialog.serialperm.commands_label"))
+        label.SetFont(ui_font)
+        sizer.Add(label, 0, wx.LEFT | wx.RIGHT, 15)
+        cmd_ctrl = wx.TextCtrl(dlg, value=result.commands_text(),
+                               style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_DONTWRAP,
+                               size=(-1, 70), name=t("dialog.serialperm.commands_label"))
+        cmd_ctrl.SetFont(mono_font)
+        sizer.Add(cmd_ctrl, 0, wx.EXPAND | wx.ALL, 15)
+
+    relogin_note = wx.StaticText(dlg, label=t("log.dialout_relogin"))
+    relogin_note.SetFont(ui_font)
+    relogin_note.Wrap(480)
+    sizer.Add(relogin_note, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 15)
+
+    status = wx.StaticText(dlg, label="")
+    status.SetFont(ui_font)
+    sizer.Add(status, 0, wx.LEFT | wx.RIGHT, 15)
+
+    btn_sizer = wx.BoxSizer(wx.HORIZONTAL)
+    if cmd_ctrl is not None:
+        copy_btn = wx.Button(dlg, label=t("dialog.serialperm.copy"))
+        copy_btn.SetFont(ui_font)
+
+        def on_copy(_e):
+            if wx.TheClipboard.Open():
+                try:
+                    wx.TheClipboard.SetData(wx.TextDataObject(result.commands_text()))
+                finally:
+                    wx.TheClipboard.Close()
+                status.SetLabel(t("dialog.serialperm.copied"))
+                dlg.Layout()
+
+        copy_btn.Bind(wx.EVT_BUTTON, on_copy)
+        btn_sizer.Add(copy_btn, 0, wx.RIGHT, 8)
+    close_btn = wx.Button(dlg, wx.ID_OK, label=t("button.close"))
+    close_btn.SetFont(ui_font)
+    close_btn.SetDefault()
+    btn_sizer.Add(close_btn, 0)
+    sizer.Add(btn_sizer, 0, wx.ALIGN_CENTER | wx.ALL, 15)
+
+    dlg.SetSizerAndFit(sizer)
+    apply_theme_to_dialog(frame, dlg)
+    (copy_btn or close_btn).SetFocus()
+    dlg.Centre()
+    dlg.ShowModal()
+    dlg.Destroy()

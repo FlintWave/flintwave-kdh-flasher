@@ -24,7 +24,7 @@ After installing, search for "FlintWave" in your app launcher, Start Menu, or Ap
 
 ### Flatpak
 
-Download `FlintWave-Flash-x86_64.flatpak` from the releases page, then run `flatpak install --user FlintWave-Flash-x86_64.flatpak` and start it with `flatpak run io.github.flintwave.FlintWaveFlash` (or from your app launcher). The runtime comes from Flathub. Serial ports are exposed to the sandbox, but your user must be in the `dialout` (Debian/Ubuntu) or `uucp` (Fedora/Arch/Bazzite) group; log out and in after adding yourself. Update by installing the newer `.flatpak`; the in-app updater only shows a link to the releases page inside Flatpak. Settings are stored under `~/.var/app/io.github.flintwave.FlintWaveFlash/`.
+Download `FlintWave-Flash-x86_64.flatpak` from the releases page, then run `flatpak install --user FlintWave-Flash-x86_64.flatpak` and start it with `flatpak run io.github.flintwave.FlintWaveFlash` (or from your app launcher). The runtime comes from Flathub. Serial ports are exposed to the sandbox, but your user must be in the `dialout` (Debian/Ubuntu/Fedora/Bazzite) or `uucp` (Arch) group; log out and in after adding yourself. The app checks this at startup and shows the commands to run in a terminal on your computer, not inside the sandbox. Update by installing the newer `.flatpak`; the in-app updater only shows a link to the releases page inside Flatpak. Settings are stored under `~/.var/app/io.github.flintwave.FlintWaveFlash/`.
 
 ### Install from source
 
@@ -37,11 +37,11 @@ cd flintwave-kdh-flasher
 python3 flash_firmware_gui.py
 ```
 
-Add yourself to the `dialout` group for serial port access:
+Add yourself to the serial group for port access (the app checks this at startup and shows the exact commands if it is missing):
 ```
 sudo usermod -aG dialout $USER
 ```
-Log out and back in for the group change to take effect.
+Arch and SteamOS use `uucp` instead of `dialout`. On image-based Fedora (Bazzite, Silverblue, Kinoite) the group exists only in `/usr/lib/group`, so copy it first: `grep -E '^dialout:' /usr/lib/group | sudo tee -a /etc/group`. Log out and back in for the group change to take effect.
 
 #### Linux (one-liner)
 
@@ -216,12 +216,13 @@ If a newer version is available, an **Update Available** link appears in the bot
 - Make sure the radio is in bootloader mode (blank screen, green LED)
 - Check that the cable is plugged in and showing in the **Handset** column (click **Refresh / Probe** to re-scan)
 - Try unplugging and replugging the cable — the polling loop picks up changes within a couple of seconds
-- On Linux, ensure your user is in the `dialout` group (the app will surface a clear hint in the Log if it hits a permission error)
+- On Linux, ensure your user is in the `dialout` group (the app checks at startup and when a port appears, and shows a dialog with the exact commands)
 
 ### "Permission denied" opening /dev/ttyUSB*
 
-- Your Linux user is not in the `dialout` group.
-- Fix it once: `sudo usermod -aG dialout $USER`, then **log out and back in** (a full re-login, not just a new terminal).
+- Your Linux user is not in the group that owns the port (`dialout` on Debian/Ubuntu/Fedora, `uucp` on Arch). The app detects the group and shows the commands in a dialog and in the Log.
+- Fix it once: `sudo usermod -aG dialout $USER` (use `uucp` on Arch), then **log out and back in** (a full re-login, not just a new terminal).
+- On Bazzite, Silverblue and Kinoite `usermod` fails with "group 'dialout' does not exist" until you run `grep -E '^dialout:' /usr/lib/group | sudo tee -a /etc/group` first.
 
 ### Radio powers off when sending data
 
