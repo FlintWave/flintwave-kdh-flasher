@@ -9,4 +9,5 @@
 - [x] Tests (Debian, Arch, image-based, relogin, no device, non-Linux, Flatpak)
 - [x] README, USAGE, CHANGELOG, VERSION 26.12.2
 - [x] `openspec validate serial-permission-check --strict`
+- [x] Fix: serial_perms Env defaulted Linux-only os.getgroups/getgid (crashed construction on Windows CI); Env built inside check()'s try
 - [ ] Dialog exercised under a real wx display on a system without the group
