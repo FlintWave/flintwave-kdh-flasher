@@ -428,6 +428,42 @@ class DownloadController:
             frame._busy = False
             frame.set_buttons(True)
 
+    def on_rollback(self, event):
+        """Offer older releases from the manifest, or a file from disk.
+
+        Only selects/downloads the file; the downgrade itself is confirmed in
+        the flash flow (FlashController.on_flash), which also covers an older
+        file chosen with Browse. Manifest entries are always hash-verified.
+        """
+        from gui_dialogs import show_rollback_chooser  # wx-only, lazy
+        frame = self.frame
+        if frame._busy:
+            return
+        radio = frame._get_selected_radio()
+        if not radio:
+            return
+        try:
+            entries = fm.get_older_versions(radio["id"], self.manifest)
+        except Exception:
+            entries = []
+        choice = show_rollback_chooser(frame, entries)
+        if not choice:
+            return
+        kind, entry = choice
+        if kind == "disk":
+            self.on_browse(event)
+            return
+        frame.log.Clear()
+        frame.progress.SetValue(0)
+        frame._busy = True
+        frame._busy_state = "downloading"
+        frame._terminal_state = None
+        frame.set_buttons(False)
+        frame._set_hint("downloading")
+        threading.Thread(target=self.download_thread,
+                         args=(radio, entry["url"], entry["sha256"]),
+                         daemon=True).start()
+
     def on_browse(self, event):
         frame = self.frame
         dlg = wx.FileDialog(frame, t("filedlg.select_firmware"),

@@ -97,7 +97,7 @@ def _apply_direction(window):
 
 def show_about_dialog(frame):
     """Show the About dialog with version, links, and license."""
-    VERSION = "26.12.2"
+    VERSION = "26.12.3"
 
     dlg = wx.Dialog(frame, title=t("dialog.about.title"), size=(420, 440),
                     style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
@@ -370,3 +370,147 @@ def show_serial_permission_dialog(frame, result):
     dlg.Centre()
     dlg.ShowModal()
     dlg.Destroy()
+
+
+# --------------------------------------------------------------------------
+# Firmware version detection / rollback dialogs.
+# State is carried by text, every dialog is keyboard-usable, and the safe
+# choice (Cancel / Skip) is the default button. Fonts are 11 pt or larger.
+# --------------------------------------------------------------------------
+
+def _version_dialog_base(frame, title):
+    dlg = wx.Dialog(frame, title=title,
+                    style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+    dlg.SetMinSize((480, 260))
+    _apply_direction(dlg)
+    font = wx.Font(11, wx.FONTFAMILY_DEFAULT,
+                   wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
+    return dlg, font
+
+
+def show_version_entry_dialog(frame, radio_name, hint, remembered=""):
+    """Ask for the version shown on the radio. Returns the typed text
+    (stripped, possibly empty) on Continue, or None when the user skips."""
+    dlg, font = _version_dialog_base(frame, t("dialog.version_entry.title"))
+    sizer = wx.BoxSizer(wx.VERTICAL)
+    body = wx.StaticText(dlg, label=t("dialog.version_entry.body").format(
+        radio=radio_name) + "\n\n" + hint)
+    body.SetFont(font)
+    body.Wrap(440)
+    sizer.Add(body, 0, wx.EXPAND | wx.ALL, 15)
+    label = wx.StaticText(dlg, label=t("dialog.version_entry.label"))
+    label.SetFont(font)
+    sizer.Add(label, 0, wx.LEFT | wx.RIGHT, 15)
+    field = wx.TextCtrl(dlg, value=remembered or "",
+                        name=t("dialog.version_entry.label"))
+    field.SetFont(font)
+    sizer.Add(field, 0, wx.EXPAND | wx.ALL, 15)
+    btns = wx.BoxSizer(wx.HORIZONTAL)
+    cont = wx.Button(dlg, wx.ID_OK, label=t("button.continue"))
+    skip = wx.Button(dlg, wx.ID_CANCEL, label=t("button.skip"))
+    for b in (cont, skip):
+        b.SetFont(font)
+        btns.Add(b, 0, wx.RIGHT, 8)
+    cont.SetDefault()  # Enter in the field keeps the typed value; Esc skips
+    sizer.Add(btns, 0, wx.ALIGN_CENTER | wx.ALL, 15)
+    dlg.SetSizerAndFit(sizer)
+    apply_theme_to_dialog(frame, dlg)
+    field.SetFocus()
+    dlg.Centre()
+    result = None
+    if dlg.ShowModal() == wx.ID_OK:
+        result = field.GetValue().strip()
+    dlg.Destroy()
+    return result
+
+
+def show_version_decision_dialog(frame, title, body, confirm_label,
+                                 ack_label=None):
+    """Cancel-by-default confirmation. Returns True only when the user
+    activates the confirm button (after ticking ``ack_label`` when given)."""
+    dlg, font = _version_dialog_base(frame, title)
+    sizer = wx.BoxSizer(wx.VERTICAL)
+    text = wx.StaticText(dlg, label=body)
+    text.SetFont(font)
+    text.Wrap(440)
+    sizer.Add(text, 0, wx.EXPAND | wx.ALL, 15)
+    ack = None
+    if ack_label:
+        ack = wx.CheckBox(dlg, label=ack_label)
+        ack.SetFont(font)
+        sizer.Add(ack, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 15)
+    btns = wx.BoxSizer(wx.HORIZONTAL)
+    cancel = wx.Button(dlg, wx.ID_CANCEL, label=t("button.cancel"))
+    confirm = wx.Button(dlg, wx.ID_OK, label=confirm_label)
+    for b in (cancel, confirm):
+        b.SetFont(font)
+        btns.Add(b, 0, wx.RIGHT, 8)
+    cancel.SetDefault()
+    if ack is not None:
+        confirm.Enable(False)
+        ack.Bind(wx.EVT_CHECKBOX, lambda _e: confirm.Enable(ack.GetValue()))
+    sizer.Add(btns, 0, wx.ALIGN_CENTER | wx.ALL, 15)
+    dlg.SetSizerAndFit(sizer)
+    apply_theme_to_dialog(frame, dlg)
+    cancel.SetFocus()
+    dlg.Centre()
+    ok = dlg.ShowModal() == wx.ID_OK
+    dlg.Destroy()
+    return ok
+
+
+def show_rollback_chooser(frame, entries):
+    """Pick an older release to download, or a file from disk.
+
+    ``entries`` are validated manifest ``older_versions`` dicts. Returns
+    ("manifest", entry), ("disk", None) or None (cancelled).
+    """
+    dlg, font = _version_dialog_base(frame, t("dialog.rollback_chooser.title"))
+    sizer = wx.BoxSizer(wx.VERTICAL)
+    intro = wx.StaticText(dlg, label=t("dialog.rollback_chooser.body"))
+    intro.SetFont(font)
+    intro.Wrap(440)
+    sizer.Add(intro, 0, wx.EXPAND | wx.ALL, 15)
+    listbox = None
+    if entries:
+        rows = []
+        for e in entries:
+            parts = [e["version"]]
+            if e.get("date"):
+                parts.append(e["date"])
+            if e.get("notes"):
+                parts.append(e["notes"])
+            rows.append("  |  ".join(parts))
+        listbox = wx.ListBox(dlg, choices=rows, name=t("dialog.rollback_chooser.list"))
+        listbox.SetFont(font)
+        listbox.SetSelection(0)
+        sizer.Add(listbox, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 15)
+    else:
+        none = wx.StaticText(dlg, label=t("dialog.rollback_chooser.none"))
+        none.SetFont(font)
+        sizer.Add(none, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 15)
+    btns = wx.BoxSizer(wx.HORIZONTAL)
+    cancel = wx.Button(dlg, wx.ID_CANCEL, label=t("button.cancel"))
+    disk = wx.Button(dlg, wx.ID_OPEN, label=t("dialog.rollback_chooser.disk"))
+    use = None
+    if listbox is not None:
+        use = wx.Button(dlg, wx.ID_OK, label=t("dialog.rollback_chooser.download"))
+    for b in (use, disk, cancel):
+        if b is not None:
+            b.SetFont(font)
+            btns.Add(b, 0, wx.RIGHT, 8)
+    cancel.SetDefault()
+    disk.Bind(wx.EVT_BUTTON, lambda _e: dlg.EndModal(wx.ID_OPEN))
+    sizer.Add(btns, 0, wx.ALIGN_CENTER | wx.ALL, 15)
+    dlg.SetSizerAndFit(sizer)
+    apply_theme_to_dialog(frame, dlg)
+    (listbox or disk).SetFocus()
+    dlg.Centre()
+    rc = dlg.ShowModal()
+    chosen = listbox.GetSelection() if listbox is not None else -1
+    dlg.Destroy()
+    if rc == wx.ID_OK and 0 <= chosen < len(entries):
+        return ("manifest", entries[chosen])
+    if rc == wx.ID_OPEN:
+        return ("disk", None)
+    return None

@@ -58,8 +58,12 @@ import flash_firmware as fw
 import flash_btf as fw_btf
 import firmware_manifest as fm
 import firmware_version as fv
+import radio_version as rv
 from i18n import t
-from gui_dialogs import show_test_report_dialog
+from gui_dialogs import (
+    show_test_report_dialog, show_version_entry_dialog,
+    show_version_decision_dialog,
+)
 from gui_handset import (
     STATUS_FLASHING, STATUS_DONE, STATUS_FAILED, STATUS_SKIPPED,
 )
@@ -70,6 +74,10 @@ class FlashController:
 
     def __init__(self, frame):
         self.frame = frame
+        # radio id -> InstalledVersion read from the radio this session via the
+        # opt-in "Read version (experimental)" button. Never persisted: a read
+        # is a point-in-time fact and a flash makes it stale.
+        self.installed_cache = {}
 
     # ------------------------------------------------------------------
     # Worker plumbing — every worker→widget write goes through these so it
@@ -89,6 +97,10 @@ class FlashController:
         wx.CallAfter(frame.flash_btn.Enable, enabled)
         wx.CallAfter(frame.dryrun_btn.Enable, enabled)
         wx.CallAfter(frame.diag_btn.Enable, enabled)
+        for name in ("read_version_btn", "rollback_btn"):
+            widget = getattr(frame, name, None)
+            if widget is not None:
+                wx.CallAfter(widget.Enable, enabled)
         wx.CallAfter(frame.download_btn.Enable, enabled)
         wx.CallAfter(frame.refresh_btn.Enable, enabled)
         wx.CallAfter(frame.select_all_btn.Enable, enabled)
@@ -108,6 +120,104 @@ class FlashController:
             # Re-apply workflow gating so we don't enable buttons that
             # should still be locked (e.g. Flash without a handset selected).
             wx.CallAfter(frame._update_workflow_gating)
+
+    # ------------------------------------------------------------------
+    # Installed-version knowledge
+    # ------------------------------------------------------------------
+
+    def known_installed(self, radio):
+        """Best known installed version for a radio, or None."""
+        try:
+            return rv.resolve_installed(
+                radio["id"], self.installed_cache.get(radio["id"]))
+        except Exception:
+            # A corrupt state file must not block a flash: treat as unknown.
+            return self.installed_cache.get(radio["id"])
+
+    def source_label(self, installed):
+        label = t("version.source." + installed.source)
+        if installed.unconfirmed:
+            label += ", " + t("version.unconfirmed")
+        return label
+
+    def ask_installed_version(self, radio, radio_name, remembered=""):
+        """Manual-entry fallback. Returns an InstalledVersion or None (skip)."""
+        text = show_version_entry_dialog(
+            self.frame, radio_name, t(rv.screen_hint_key(radio)), remembered)
+        if not text:
+            return None
+        try:
+            fm.set_user_version(radio["id"], text)
+        except Exception:
+            # Remembering is a convenience; the entry still applies this flash.
+            pass
+        return rv.InstalledVersion(text, rv.SOURCE_USER, rv.CONF_ENTERED)
+
+    def on_read_version(self, event):
+        """Opt-in "Read version (experimental)". Read-only; see radio_version."""
+        frame = self.frame
+        if frame._busy:
+            return
+        radio = frame._get_selected_radio()
+        if not radio:
+            return
+        radio_name = radio.get("name", t("fallback.radio_name"))
+        if not rv.can_read(radio):
+            # No read method for this radio: let the user record the version.
+            got = self.ask_installed_version(
+                radio, radio_name, fm.get_user_version(radio["id"]) or "")
+            if got:
+                self.log_msg(t("log.version_saved").format(
+                    version=got.version, radio=radio_name))
+            return
+        selected = frame._selected_handset_indices()
+        if not selected:
+            wx.MessageBox(t("dialog.error_no_handset_diag"),
+                          t("dialog.error_no_handset_title"),
+                          wx.OK | wx.ICON_ERROR)
+            return
+        port = frame._handset_ports[selected[0]]["device"]
+        dlg = wx.MessageDialog(
+            frame, t("dialog.read_version.body").format(radio=radio_name),
+            t("dialog.read_version.title"),
+            wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION)
+        ok = dlg.ShowModal() == wx.ID_YES
+        dlg.Destroy()
+        if not ok:
+            return
+        frame.log.Clear()
+        frame.progress.SetValue(0)
+        frame._busy = True
+        frame._busy_state = "diagnostics"
+        frame._terminal_state = None
+        self.set_buttons(False)
+        frame._set_hint("diagnostics")
+        threading.Thread(target=self.read_version_thread,
+                         args=(radio, port), daemon=True).start()
+
+    def read_version_thread(self, radio, port):
+        frame = self.frame
+        radio_name = radio.get("name", t("fallback.radio_name"))
+        try:
+            self.log_msg(t("log.version_reading").format(port=port))
+            result = rv.read_installed_version(
+                radio, port, log=self.log_msg, experimental=True)
+            if result:
+                self.installed_cache[radio["id"]] = result
+                self.log_msg(t("log.version_read_result").format(
+                    version=result.version, radio=radio_name))
+            else:
+                self.log_msg(t("log.version_read_none"))
+            self.set_progress(100)
+        except Exception as e:
+            self.log_msg(t("log.error_prefix").format(message=e))
+            if frame._is_permission_denied(e):
+                frame._log_dialout_hint(port)
+        finally:
+            # Not a pass/fail operation: leave no terminal state behind.
+            frame._terminal_state = None
+            frame._busy = False
+            self.set_buttons(True)
 
     # ------------------------------------------------------------------
     # Flash worker
@@ -144,29 +254,38 @@ class FlashController:
         if not tested:
             warning = t("dialog.untested_warning").format(radio=radio_name)
 
-        # Same/older version checks (only meaningful for the single-handset path)
+        # Installed-version policy (single-handset path only; see
+        # radio_version.decide). Replaces the old last-flashed same/older
+        # dialogs: with only the app's own record the outcomes are the same,
+        # and a radio read or a version the user typed takes precedence.
         file_version = fv.extract_version_from_filename(os.path.basename(firmware_path))
         if len(selected) == 1 and radio and file_version:
-            last = fm.get_last_flashed(radio["id"])
-            if last and last.get("version") == file_version:
-                same_dlg = wx.MessageDialog(frame,
-                    t("dialog.same_version_body").format(version=file_version),
-                    t("dialog.same_version_title"),
-                    wx.YES_NO | wx.ICON_QUESTION)
-                if same_dlg.ShowModal() != wx.ID_YES:
-                    same_dlg.Destroy()
+            installed = self.known_installed(radio)
+            if installed is None:
+                installed = self.ask_installed_version(radio, radio_name)
+            outcome = rv.decide(file_version, installed)
+            if outcome == rv.SAME:
+                if not show_version_decision_dialog(
+                        frame, t("dialog.version_same.title"),
+                        t("dialog.version_same.body").format(
+                            version=installed.version,
+                            source=self.source_label(installed),
+                            selected=file_version),
+                        t("button.flash_anyway")):
                     return
-                same_dlg.Destroy()
-            elif last and last.get("version") and fv.compare_versions(file_version, last["version"]) == -1:
-                older_dlg = wx.MessageDialog(frame,
-                    t("dialog.older_version_body").format(
-                        file_version=file_version, last_version=last['version']),
-                    t("dialog.older_version_title"),
-                    wx.YES_NO | wx.ICON_WARNING)
-                if older_dlg.ShowModal() != wx.ID_YES:
-                    older_dlg.Destroy()
+            elif outcome == rv.OLDER:
+                if not show_version_decision_dialog(
+                        frame, t("dialog.rollback.title"),
+                        t("dialog.rollback.body").format(
+                            installed=installed.version,
+                            source=self.source_label(installed),
+                            chosen=file_version),
+                        t("button.install_older"),
+                        ack_label=t("dialog.rollback.ack")):
                     return
-                older_dlg.Destroy()
+            elif outcome == rv.INCOMPARABLE:
+                warning += t("dialog.version_incomparable").format(
+                    selected=file_version, installed=installed.version)
 
         # Confirmation: single vs batch
         if len(selected) == 1:
@@ -382,6 +501,7 @@ class FlashController:
             if radio and file_version:
                 try:
                     fm.record_flash(radio["id"], file_version, sha256)
+                    self.installed_cache.pop(radio["id"], None)
                     self.log_msg(t("log.recorded_flash").format(
                         version=file_version, radio=radio_name))
                 except Exception:
@@ -476,6 +596,7 @@ class FlashController:
             if radio and file_version:
                 try:
                     fm.record_flash(radio["id"], file_version, sha256)
+                    self.installed_cache.pop(radio["id"], None)
                     self.log_msg(t("log.recorded_flash").format(
                         version=file_version, radio=radio_name))
                 except Exception:

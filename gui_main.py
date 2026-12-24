@@ -41,7 +41,7 @@ from gui_download import DownloadController
 from gui_flash import FlashController
 from gui_handset import HandsetController
 
-VERSION = "26.12.2"
+VERSION = "26.12.3"
 
 FONT_SIZES = [9, 11, 12, 14, 16]
 
@@ -695,6 +695,7 @@ class FlasherFrame(wx.Frame):
         # available (user may already have a .kdhx on disk).
         try:
             self.download_btn.Enable(gates.download)
+            self.rollback_btn.Enable(gates.download)
         except Exception:
             pass
 
@@ -706,7 +707,8 @@ class FlasherFrame(wx.Frame):
             except Exception:
                 pass
         # Flash column gate
-        for w in (self.flash_btn, self.dryrun_btn, self.diag_btn):
+        for w in (self.flash_btn, self.dryrun_btn, self.diag_btn,
+                  getattr(self, "read_version_btn", None)):
             try:
                 w.Enable(gates.flash)
             except Exception:
@@ -1282,6 +1284,9 @@ class FlasherFrame(wx.Frame):
     def on_browse(self, event):
         self.download.on_browse(event)
 
+    def on_rollback(self, event):
+        self.download.on_rollback(event)
+
     # ------------------------------------------------------------------
     # Serial operation workers — behavior in FlashController (gui_flash).
     # These thin wrappers keep the gui_columns button bindings (on_flash /
@@ -1380,6 +1385,9 @@ class FlasherFrame(wx.Frame):
 
     def on_diag(self, event):
         self.flash.on_diag(event)
+
+    def on_read_version(self, event):
+        self.flash.on_read_version(event)
 
     def _diag_thread(self, port):
         self.flash.diag_thread(port)
