@@ -1,0 +1,21 @@
+# Verified Updates: Tasks
+
+- [x] Read updater.py, gui_download.py and build-release.yml at 2bd608b; confirm each problem
+- [x] Research: minisign file format, prehashed `ED` signatures, `-W` keys for CI, Ubuntu 24.04 minisign 0.11, newer minisign `-E`; `cryptography` licence and PyInstaller support
+- [x] OpenSpec proposal, design (with Owner steps), spec deltas
+- [x] 1. updater.py: version parsing and ordering, highest-seen store, daily throttle, off switch, pending flag
+- [x] 2. updater.py: HTTPS-only fetch with manual redirects, size caps, fixed User-Agent
+- [x] 3. updater.py: minisign verification with compiled-in main and backup keys (placeholders), manifest validation
+- [x] 4. updater.py: binary install (private temp dir, staging, swap, `.old`, health check, rollback); `$APPIMAGE` target; writable-folder check on Windows
+- [x] 5. updater.py: git install to the signed tag commit only, clean default branch only
+- [x] 6. gui_download.py / gui_main.py: use check_and_prepare, health signal at startup
+- [x] 7. About dialog: "Update automatically" switch, "Check for updates now", result line
+- [x] 8. Translation keys in all eight catalogs (machine-translated, unreviewed), including the status-bar update keys that were English-only
+- [x] 9. tools/make_update_manifest.py, tools/verify_update_release.py, tools/make_update_keys.sh
+- [x] 10. build-release.yml: manifest job, signing job in `release` environment, verification before publish, SHA256SUMS, actions pinned by SHA; cryptography in all builds
+- [x] 11. tests.yml installs cryptography (and minisign on Linux for the interop test)
+- [x] 12. Tests: ordering, downgrade, throttle, off switch, bad signature, wrong key, manifest/tag mismatch, size and hash mismatch, no-manifest release, git tag commit, temp dir safety, rollback, real-minisign interop (Linux CI)
+- [x] 13. README, USAGE, CONTRIBUTING, CHANGELOG (Unreleased)
+- [ ] 14. Owner steps (design.md): keys, secret, `release` environment with required reviewer, public keys pasted into updater.py
+- [ ] 15. First signed release: confirm the workflow signs and publishes, then confirm an AppImage, a portable .exe and a git checkout update themselves from it (and that a release built before this change still gets the link)
+- [ ] 16. `openspec validate verified-updates --strict`; archive when 15 is done
