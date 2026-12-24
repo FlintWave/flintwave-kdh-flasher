@@ -24,6 +24,7 @@
     <binary>FlintWave-Flash</binary>
   </provides>
   <releases>
+    <release version="26.12.2" date="2026-12-23" />
     <release version="26.12.1" date="2026-12-18" />
   </releases>
 </component>

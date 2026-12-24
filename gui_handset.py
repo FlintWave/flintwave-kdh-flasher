@@ -159,6 +159,12 @@ class HandsetController:
 
         self.refresh_summary()
 
+        if new_ports:
+            # Proactive Linux permission check (no-op elsewhere; one dialog
+            # per session, run off the refresh path).
+            wx.CallAfter(frame._check_serial_permissions,
+                         [e["device"] for e in new_ports])
+
         if probe and new_ports:
             frame.refresh_btn.Disable()
             self._probing = True

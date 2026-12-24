@@ -3262,5 +3262,153 @@ class TestDownloadController(unittest.TestCase):
         self.assertTrue(any("example.com/page" in line for line in frame.log_lines))
 
 
+class TestSerialPerms(unittest.TestCase):
+    """serial_perms: pure permission check with injected system hooks."""
+
+    ETC_DEBIAN = "root:x:0:\ndialout:x:20:erik\n"
+    UID_GROUPS = {20: "dialout", 14: "uucp", 0: "root"}
+
+    def _env(self, **kw):
+        import serial_perms as sp
+        files = kw.pop("files", {})
+        devices = kw.pop("devices", ["/dev/ttyUSB0"])
+        dev_gid = kw.pop("dev_gid", 20)
+        names = kw.pop("names", self.UID_GROUPS)
+        existing = set(devices) | set(kw.pop("exist", []))
+        opts = dict(
+            platform="linux",
+            environ={},
+            glob=lambda pat: [d for d in devices if pat.rstrip("*") in d],
+            exists=lambda p: p in existing,
+            access=lambda p, m: False,
+            stat_gid=lambda p: dev_gid,
+            getgroups=lambda: [1000],
+            getgid=lambda: 1000,
+            group_name=lambda gid: names[gid],
+            username=lambda: "erik",
+            read_text=lambda p: files.get(p),
+        )
+        opts.update(kw)
+        return sp.Env(**opts)
+
+    def setUp(self):
+        import serial_perms
+        self.sp = serial_perms
+
+    def test_debian_accessible_is_ok(self):
+        env = self._env(files={"/etc/group": self.ETC_DEBIAN},
+                        access=lambda p, m: True, getgroups=lambda: [1000, 20])
+        r = self.sp.check(env=env)
+        self.assertEqual(r.state, self.sp.OK)
+        self.assertEqual(r.commands, [])
+
+    def test_debian_needs_group(self):
+        env = self._env(files={"/etc/group": "dialout:x:20:\n"})
+        r = self.sp.check(env=env)
+        self.assertEqual(r.state, self.sp.NEEDS_GROUP)
+        self.assertEqual(r.group, "dialout")
+        self.assertFalse(r.image_based)
+        self.assertEqual(r.commands, ["sudo usermod -aG dialout $USER"])
+
+    def test_arch_uucp(self):
+        env = self._env(files={"/etc/group": "uucp:x:14:\n"}, dev_gid=14)
+        r = self.sp.check(env=env)
+        self.assertEqual(r.state, self.sp.NEEDS_GROUP)
+        self.assertEqual(r.commands, ["sudo usermod -aG uucp $USER"])
+
+    def test_image_based_fedora_copies_group_first(self):
+        env = self._env(files={"/etc/group": "root:x:0:\n",
+                               "/usr/lib/group": "dialout:x:20:\n"},
+                        exist=["/run/ostree-booted"])
+        r = self.sp.check(env=env)
+        self.assertEqual(r.state, self.sp.NEEDS_GROUP)
+        self.assertTrue(r.image_based)
+        self.assertTrue(r.needs_copy)
+        self.assertEqual(r.commands, [
+            "grep -E '^dialout:' /usr/lib/group | sudo tee -a /etc/group",
+            "sudo usermod -aG dialout $USER"])
+
+    def test_image_based_after_copy_only_usermod(self):
+        env = self._env(files={"/etc/group": "dialout:x:20:\n",
+                               "/usr/lib/group": "dialout:x:20:\n"},
+                        exist=["/run/ostree-booted"])
+        r = self.sp.check(env=env)
+        self.assertTrue(r.image_based)
+        self.assertFalse(r.needs_copy)
+        self.assertEqual(r.commands, ["sudo usermod -aG dialout $USER"])
+
+    def test_needs_relogin_when_member_but_not_active(self):
+        env = self._env(files={"/etc/group": self.ETC_DEBIAN})
+        r = self.sp.check(env=env)
+        self.assertEqual(r.state, self.sp.NEEDS_RELOGIN)
+        self.assertEqual(r.commands, [])
+        self.assertTrue(r.needs_action)
+
+    def test_active_group_but_denied_is_unknown(self):
+        env = self._env(files={"/etc/group": self.ETC_DEBIAN},
+                        getgroups=lambda: [1000, 20])
+        self.assertEqual(self.sp.check(env=env).state, self.sp.UNKNOWN)
+
+    def test_root_owned_device_is_unknown(self):
+        env = self._env(files={"/etc/group": "dialout:x:20:\n"}, dev_gid=0)
+        r = self.sp.check(env=env)
+        self.assertEqual(r.state, self.sp.UNKNOWN)
+        self.assertNotIn("root", r.group)
+
+    def test_no_device_falls_back(self):
+        env = self._env(files={"/etc/group": "uucp:x:14:\n"}, devices=[])
+        r = self.sp.check(env=env)
+        self.assertEqual(r.state, self.sp.UNKNOWN)
+        self.assertIsNone(r.device)
+        self.assertEqual(r.group, "uucp")
+        env = self._env(files={"/etc/group": self.ETC_DEBIAN}, devices=[])
+        self.assertEqual(self.sp.check(env=env).group, "dialout")
+        self.assertFalse(self.sp.check(env=env).needs_action)
+
+    def test_candidate_ports_are_checked(self):
+        env = self._env(files={"/etc/group": "dialout:x:20:\n"}, devices=[],
+                        exist=["/dev/ttyS5"])
+        r = self.sp.check(["/dev/ttyS5"], env=env)
+        self.assertEqual(r.device, "/dev/ttyS5")
+        self.assertEqual(r.state, self.sp.NEEDS_GROUP)
+
+    def test_non_linux_is_noop(self):
+        for plat in ("darwin", "win32"):
+            r = self.sp.check(env=self._env(platform=plat))
+            self.assertEqual(r.state, self.sp.OK)
+            self.assertEqual(r.commands, [])
+            self.assertFalse(r.needs_action)
+
+    def test_flatpak_detected_by_env_and_file(self):
+        files = {"/etc/group": "dialout:x:20:\n"}
+        r = self.sp.check(env=self._env(files=files,
+                                        environ={"FLATPAK_ID": "x.y"}))
+        self.assertTrue(r.flatpak)
+        r = self.sp.check(env=self._env(files=files, exist=["/.flatpak-info"]))
+        self.assertTrue(r.flatpak)
+        r = self.sp.check(env=self._env(files=files))
+        self.assertFalse(r.flatpak)
+
+    def test_flatpak_wording_keys_exist_in_all_catalogs(self):
+        base = os.path.dirname(os.path.abspath(__file__))
+        keys = ("dialog.serialperm.flatpak_note", "log.dialout_terminal_note",
+                "dialog.serialperm.body", "log.dialout_user")
+        for lang in ("en", "ar", "de", "es", "fr", "it", "ru", "zh-CN"):
+            with open(os.path.join(base, "translations", lang + ".json"),
+                      encoding="utf-8") as fh:
+                cat = json.load(fh)
+            for k in keys:
+                self.assertIn(k, cat, (lang, k))
+            self.assertIn("{group}", cat["log.dialout_user"])
+            self.assertIn("{port}", cat["log.dialout_user"])
+            self.assertNotIn("log.dialout_fix_cmd", cat)
+
+    def test_internal_error_returns_unknown(self):
+        def boom(p):
+            raise RuntimeError("x")
+        r = self.sp.check(env=self._env(exists=boom))
+        self.assertEqual(r.state, self.sp.UNKNOWN)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,5 +1,11 @@
 # Changelog
 
+## v26.12.2 — 2026-12-23
+
+### Linux
+
+- **Serial-port permissions are checked up front.** At startup and whenever a USB serial port appears, the app tests whether your user can open it. If not, one dialog per session explains why and shows the exact commands in a copyable box with a Copy commands button, plus the log-out-and-back-in note. The check finds the group that owns the port (`dialout` on Debian, Ubuntu and Fedora, `uucp` on Arch), tells apart "not in the group" from "added but not logged in again yet", and on image-based Fedora (Bazzite, Silverblue, Kinoite), where `usermod` fails because the group is only in `/usr/lib/group`, adds the `grep ... | sudo tee -a /etc/group` step first. Inside Flatpak the wording says to run the commands in a terminal on your computer. The Log hint after a failed open uses the same detection. New translation keys in all seven catalogs (machine-translated, unreviewed). Not yet exercised on a real display on a machine without the group.
+
 ## v26.12.1 — 2026-12-18
 
 ### Radios

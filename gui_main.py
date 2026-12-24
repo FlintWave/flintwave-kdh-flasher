@@ -17,10 +17,12 @@ import flash_btf as fw_btf
 import firmware_download as dl
 import firmware_manifest as fm
 import i18n
+import serial_perms
 from i18n import t, t_radio_field, t_variant_field
 
 from gui_dialogs import (
     show_about_dialog,
+    show_serial_permission_dialog,
 )
 from gui_themes import apply_theme, THEME_PALETTES, MOCHA_PALETTE
 from gui_themes import _walk as _theme_walk, _style_widget as _theme_style_widget
@@ -39,7 +41,7 @@ from gui_download import DownloadController
 from gui_flash import FlashController
 from gui_handset import HandsetController
 
-VERSION = "26.12.1"
+VERSION = "26.12.2"
 
 FONT_SIZES = [9, 11, 12, 14, 16]
 
@@ -86,6 +88,7 @@ class FlasherFrame(wx.Frame):
         self._restore_rect = None    # pre-maximize rect (emulated maximize)
         self._closing = False        # set on EVT_CLOSE so bg loops can stop
         self._terminal_state = None  # set to "complete"/"failed" by threads
+        self._perm_dialog_shown = False  # serial-permission dialog: once per session
         # Handset-column behavior (port discovery, probe, poll, selection) lives
         # in HandsetController; the frame exposes thin delegators below.
         self.handset = HandsetController(self)
@@ -1322,14 +1325,44 @@ class FlasherFrame(wx.Frame):
         msg = str(exc)
         return "[Errno 13]" in msg or "Permission denied" in msg
 
-    def _log_dialout_hint(self, port):
-        """Surface a friendly explanation when /dev/ttyUSB* is denied at open()."""
+    def _log_dialout_hint(self, port, result=None):
+        """Surface a friendly explanation when a serial port is denied.
+
+        Uses the detected owning group and system-specific commands (image-based
+        Fedora needs the group copied into /etc/group first).
+        """
+        if result is None:
+            result = serial_perms.check([port] if port else None)
+        group = result.group
         self.log_msg("")
         self.log_msg(t("log.dialout_intro"))
-        self.log_msg(t("log.dialout_user").format(port=port))
-        self.log_msg(t("log.dialout_fix_intro"))
-        self.log_msg(t("log.dialout_fix_cmd"))
+        if result.state == serial_perms.NEEDS_RELOGIN:
+            self.log_msg(t("log.dialout_member_pending").format(group=group))
+        else:
+            self.log_msg(t("log.dialout_user").format(port=port, group=group))
+            if result.needs_copy:
+                self.log_msg(t("log.dialout_image_note").format(group=group))
+            if result.flatpak:
+                self.log_msg(t("log.dialout_terminal_note"))
+            self.log_msg(t("log.dialout_fix_intro"))
+            for cmd in result.commands:
+                self.log_msg("  " + cmd)
         self.log_msg(t("log.dialout_relogin"))
+
+    def _check_serial_permissions(self, devices=None):
+        """Proactive permission check; one dialog per session, never blocking."""
+        if self._perm_dialog_shown or self._closing:
+            return
+        try:
+            result = serial_perms.check(devices)
+            if not result.needs_action:
+                return
+            self._perm_dialog_shown = True
+            self._log_dialout_hint(result.device, result)
+            show_serial_permission_dialog(self, result)
+        except Exception:
+            # A failed advisory check must never disturb the app.
+            pass
 
     def _offer_test_report(self, radio_name, firmware_path, success, error_msg,
                            radio_id=None, file_version=None):
@@ -1373,6 +1406,7 @@ def main():
     frame.current_theme = initial_theme
     frame.theme_btn.SetLabel(theme_toggle_glyph(initial_theme))
     frame.Show()
+    wx.CallAfter(frame._check_serial_permissions)
     apply_theme(frame, initial_theme)
     # Apply the default font size to every widget so the user gets 12pt UI on
     # first launch (instead of only after they cycle the font button).
