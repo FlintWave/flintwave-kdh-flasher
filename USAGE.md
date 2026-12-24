@@ -31,7 +31,7 @@ Download `FlintWave-Flash-x86_64.flatpak` from the releases page, then run `flat
 #### Linux
 
 ```bash
-sudo apt install python3-wxgtk4.0 python3-serial python3-requests python3-rarfile unrar git
+sudo apt install python3-wxgtk4.0 python3-serial python3-requests python3-rarfile python3-cryptography unrar git
 git clone https://github.com/FlintWave/flintwave-kdh-flasher.git
 cd flintwave-kdh-flasher
 python3 flash_firmware_gui.py
@@ -53,7 +53,7 @@ curl -sL https://raw.githubusercontent.com/FlintWave/flintwave-kdh-flasher/maste
 
 ```bash
 brew install python wxpython unrar
-pip3 install pyserial requests rarfile
+pip3 install pyserial requests rarfile cryptography
 git clone https://github.com/FlintWave/flintwave-kdh-flasher.git
 cd flintwave-kdh-flasher
 python3 flash_firmware_gui.py
@@ -64,7 +64,7 @@ python3 flash_firmware_gui.py
 1. Install [Python 3.10+](https://python.org) — **check "Add Python to PATH" during install**
 2. Open Command Prompt:
 ```
-py -m pip install pyserial wxPython requests rarfile
+py -m pip install pyserial wxPython requests rarfile cryptography
 ```
 3. Download and extract the [source ZIP](https://github.com/FlintWave/flintwave-kdh-flasher/archive/refs/heads/master.zip)
 4. Run: `py flash_firmware_gui.py`
@@ -212,9 +212,15 @@ python3 flash_firmware.py --diag /dev/ttyUSB0
 
 ## Auto-Updates
 
-The app checks GitHub for the latest release on each launch (in the background — no modal dialog).
+The app asks GitHub for the latest release at most once a day, in the background. The request is a plain HTTPS GET with a generic User-Agent; nothing that identifies you or your machine is sent. To turn automatic checks off, or to check right away, open **About** in the status bar: untick **Update automatically** or press **Check for updates now**.
 
-If a newer version is available, an **Update Available** link appears in the bottom-right of the status bar. Clicking it opens the GitHub releases page in your default browser so you can download the appropriate installer for your platform. The app does not attempt to apply updates in-place.
+Only a release that is newer than the one you run (and not older than the newest one this computer has already seen) counts. Drafts and prereleases are ignored. Every release carries `update-manifest.json`, signed with the project's release key (`update-manifest.json.minisig`), which lists the size and SHA-256 of every file and the release's git commit. The app installs nothing unless the signature and these values match.
+
+- **AppImage and portable Windows .exe:** the new file is downloaded into a private temporary folder, checked, and placed next to the running one. If you have not started any work yet, the app restarts into the new version right away; otherwise a **Restart to Update** button appears in the status bar (it refuses while a flash is running). The previous version is kept next to the new one as `<name>.old`, and if the new version does not start, the old one is put back.
+- **Git checkout:** the checkout is moved to the signed release's commit (not the newest commit on the branch), and only when it is on the default branch with no local changes. Otherwise you get the link and the checkout is left alone.
+- **Flatpak, .deb, .rpm, the Windows installer, macOS, and releases without a signed manifest** (all releases before signing was introduced): an **Update Available** link appears and opens the releases page.
+
+To check a download by hand, compare it against `SHA256SUMS` from the same release (`sha256sum -c SHA256SUMS --ignore-missing`), or verify the manifest with `minisign -Vm update-manifest.json -P <public key>` using a key from `updater.py`.
 
 ## Troubleshooting
 

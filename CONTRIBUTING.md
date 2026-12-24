@@ -54,7 +54,8 @@ There is no formatter or linter gate for Python; match the surrounding code.
 - **Style:** PEP 8, 4-space indents, double-quoted strings, `snake_case`.
   Comments explain *why* (a hardware quirk, a platform workaround), not what.
 - **Dependencies:** standard library plus `pyserial`, `requests`,
-  `rarfile`, and `wxPython` only. Please open an issue before adding another.
+  `rarfile`, `wxPython`, and `cryptography` (only for checking the signature
+  of app updates) only. Please open an issue before adding another.
 - **Keep logic out of the wx frame.** Protocol code lives in the drivers
   (`flash_firmware.py`, `flash_btf.py`); GUI behaviour lives in the focused
   `gui_*.py` modules as pure functions or controllers that can be tested
