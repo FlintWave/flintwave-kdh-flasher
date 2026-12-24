@@ -27,9 +27,10 @@ verifies them, and drives the serial flash protocol, with a multilingual UI
 - `firmware_manifest.json` is fetched remotely from master by released
   clients (raw.githubusercontent.com) to discover new firmware without an app
   update; keyed by radio id — ids are a compatibility surface.
-- GUI decomposition in progress: `gui_main.py` (FlasherFrame, ~1,800 lines)
-  is being split into components (`gui_titlebar`, `gui_statusbar`,
-  `gui_columns`, `gui_workflow`, `gui_handset`, `gui_dialogs`, `gui_themes`).
+- GUI decomposition done (change archived): `gui_main.py` (FlasherFrame) was
+  split into components (`gui_titlebar`, `gui_statusbar`,
+  `gui_columns`, `gui_workflow`, `gui_handset`, `gui_dialogs`, `gui_themes`,
+  `gui_hints`, `gui_download`, `gui_flash`).
   Construction and behavior move out; the frame keeps thin delegators so
   worker-thread call sites don't churn.
 - Changes touching threads + serial + live widgets need a hardware test
@@ -64,3 +65,24 @@ verifies them, and drives the serial flash protocol, with a multilingual UI
   them (`_meta.reviewed`, per-language `translation-review` issues,
   CONTRIBUTING.md → Translations). Safety-critical strings (bootloader keys,
   variant warnings, confirm/untested dialogs) get review priority.
+
+## Roadmap and status
+
+Shipped: v26.12.0 (Talkpod A36plus; RT-470 and BF-F8HP Pro NRFB confirmed on
+hardware), v26.12.1 (RT-490 New PCB official package, Flatpak release target,
+three-part version parsing), v26.12.2 (proactive Linux serial-port permission
+check).
+
+Archived changes (`openspec/changes/archive/`): generalize-hardware-variants,
+one-click-test-reports, ci-hardening, pin-firmware-hashes.
+
+Open changes: decompose-gui-main-workers (only headed smoke tests and the
+real-radio hardware checklist for the flash slice remain unticked);
+rt490-new-pcb-firmware, flatpak-release and serial-permission-check (each waits
+only on hardware confirmation); translation-review-process (waits on
+native-speaker reviews).
+
+Decisions: a Rust rewrite was considered and dropped; the project stays on
+Python. Radio emulation research is done and recommends a pty-based virtual
+radio that reuses `mock_bootloader.py` so the real app can be exercised without
+hardware; not started.
