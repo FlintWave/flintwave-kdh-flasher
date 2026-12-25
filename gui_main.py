@@ -42,7 +42,7 @@ from gui_download import DownloadController
 from gui_flash import FlashController
 from gui_handset import HandsetController, PortGuard
 
-VERSION = "26.12.4"
+from version import VERSION
 
 FONT_SIZES = [9, 11, 12, 14, 16]
 
@@ -358,6 +358,9 @@ class FlasherFrame(wx.Frame):
         threading.Thread(target=self._check_update, daemon=True).start()
         threading.Thread(target=self._fetch_manifest, daemon=True).start()
         threading.Thread(target=self.handset.port_poll_loop, daemon=True).start()
+        # Runs once the main loop is up: confirms a successful start to an
+        # updater that is waiting to decide whether to roll back.
+        wx.CallAfter(self.download.note_started)
 
     # ------------------------------------------------------------------
     # i18n helpers

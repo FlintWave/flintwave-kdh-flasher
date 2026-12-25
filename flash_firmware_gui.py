@@ -13,10 +13,9 @@ This is a thin launcher. The implementation lives in:
 
 from gui_main import main, FlasherFrame  # noqa: F401
 
-# Canonical version — kept here so tests and build tooling can find it
-# by reading this file.  gui_main.py and gui_dialogs.py import their own
-# copy; keep them in sync when bumping.
-VERSION = "26.12.4"
+# The version lives in version.py (the only place to bump it); re-exported
+# here for older tooling that imports it from this module.
+from version import VERSION  # noqa: F401,E402
 
 # Themes: "mocha" (dark) and "latte" (light) — defined in gui_themes.py.
 # The status-bar ☀ / ☾ button toggles between them; initial choice follows

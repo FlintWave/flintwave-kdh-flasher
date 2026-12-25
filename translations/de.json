@@ -4,7 +4,7 @@
     "language_label": "Deutsch",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 87
+    "machine_translations_added": 102
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Flashen Sie .kdhx-Firmware auf BTECH-, Baofeng-, Radtel-\nund andere Funkgeräte mit KDH-Bootloader, von jedem Betriebssystem aus.",
@@ -316,10 +316,25 @@
   "safety.log_file_cleared": "Die Firmware-Datei {file} wurde entfernt, weil sich das ausgewählte Funkgerät geändert hat. Laden Sie die Firmware für das neue Funkgerät herunter oder wählen Sie sie aus.",
   "safety.close_while_flashing_title": "Flashvorgang läuft",
   "safety.close_while_flashing_body": "Die Firmware wird gerade auf das Funkgerät geschrieben. Wenn Sie jetzt schließen, bricht der Vorgang mittendrin ab und das Funkgerät startet danach möglicherweise nicht mehr.\n\nWarten Sie, bis das Protokoll meldet, dass der Flashvorgang abgeschlossen oder fehlgeschlagen ist, und schließen Sie dann die App.",
-  "safety.git_update_title": "Update verfügbar",
-  "safety.git_update_body": "Eine neuere Version der App ist verfügbar ({local} → {remote}). Jetzt aktualisieren? Die App führt git pull aus und startet dann neu.\n\nWählen Sie Nein, um diese Version zu behalten; der Update-Link bleibt in der Statusleiste.",
   "safety.scraped_newer": "Auf radtels.com ist möglicherweise eine neuere Version verfügbar: v{version}. Die Schaltfläche Herunterladen verwendet weiterhin die geprüfte Version (mit fester Prüfsumme). Um die neuere zu testen, laden Sie sie selbst von {url} herunter und wählen Sie sie mit Durchsuchen aus.",
   "safety.ports_busy_title": "Serielle Anschlüsse belegt",
   "safety.ports_busy_body": "Die App prüft noch die angeschlossenen Funkgeräte. Warten Sie, bis die Statusspalte nicht mehr „Prüfe…“ anzeigt, und versuchen Sie es dann erneut.",
-  "safety.variant_unresolved_body": "Dieses Funkgerät gibt es in Hardware-Versionen, die unterschiedliche Firmware brauchen. Beantworten Sie zuerst die Frage zur Hardware-Version unter der Funkgeräteauswahl, damit die App die Datei mit Ihrer Version abgleichen kann."
+  "safety.variant_unresolved_body": "Dieses Funkgerät gibt es in Hardware-Versionen, die unterschiedliche Firmware brauchen. Beantworten Sie zuerst die Frage zur Hardware-Version unter der Funkgeräteauswahl, damit die App die Datei mit Ihrer Version abgleichen kann.",
+  "dialog.about.auto_update": "Automatisch aktualisieren (prüft einmal täglich)",
+  "dialog.about.check_now": "Jetzt nach Updates suchen",
+  "dialog.about.update_checking": "Suche nach Updates…",
+  "dialog.about.update_current": "Sie verwenden die neueste Version.",
+  "dialog.about.update_ready": "Version {version} ist bereit. Klicken Sie in der Statusleiste auf „Neustart zum Aktualisieren“, um sie zu installieren.",
+  "dialog.about.update_link": "Version {version} ist verfügbar, kann auf diesem System aber nicht automatisch installiert werden. Verwenden Sie den Link „Update verfügbar“ in der Statusleiste.",
+  "dialog.about.update_failed": "Die Suche nach Updates ist fehlgeschlagen. Versuchen Sie es später erneut.",
+  "dialog.about.update_busy": "Eine Update-Prüfung läuft bereits.",
+  "statusbar.update_checking": "Suche nach Updates…",
+  "statusbar.update_downloading": "Update wird heruntergeladen…",
+  "statusbar.update_downloading_pct": "Aktualisierung… {pct}%",
+  "statusbar.restart_to_update": "Neustart zum Aktualisieren",
+  "statusbar.restart_tooltip": "Version {version} ist installationsbereit. Klicken Sie, um jetzt neu zu starten.",
+  "statusbar.update_busy_warning": "Ein Vorgang läuft gerade. Das Update wird installiert, wenn Sie die App neu starten.",
+  "safety.no_radio_title": "Kein Funkgerät ausgewählt",
+  "safety.no_radio_body": "Wählen Sie vor dem Flashen Ihr Funkgerät in der Funkgeräteauswahl, damit die App die Firmware-Datei damit abgleichen kann.\n\nWenn Ihr Funkgerät nicht aufgeführt ist, wählen Sie „Other KDH Radio“.",
+  "safety.download_no_pin": "Für die Firmware des {radio} ist keine geprüfte SHA-256-Prüfsumme bekannt, daher wurde der Download nicht gestartet. Versuchen Sie es erneut, wenn Sie online sind, oder laden Sie die Firmware selbst von {url} herunter und wählen Sie sie mit Durchsuchen aus."
 }

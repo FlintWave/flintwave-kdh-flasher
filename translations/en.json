@@ -290,10 +290,20 @@
   "safety.log_file_cleared": "Firmware file {file} was cleared because the selected radio changed. Download or choose the firmware for the new radio.",
   "safety.close_while_flashing_title": "Flash in progress",
   "safety.close_while_flashing_body": "A flash is still writing to the radio. Closing now stops it part way and can leave the radio unable to start.\n\nWait until the Log says the flash is complete or has failed, then close the app.",
-  "safety.git_update_title": "Update available",
-  "safety.git_update_body": "A newer version of the app is available ({local} → {remote}). Update now? The app will run git pull and then restart.\n\nChoose No to keep this version; the update link stays in the status bar.",
   "safety.scraped_newer": "A newer version may be available on radtels.com: v{version}. The Download button still uses the checked (hash-pinned) release. To try the newer one, download it yourself from {url} and choose it with Browse.",
   "safety.ports_busy_title": "Serial ports in use",
   "safety.ports_busy_body": "The app is still checking the connected radios. Wait until the Status column stops showing \"Probing\", then try again.",
-  "safety.variant_unresolved_body": "This radio comes in hardware versions that need different firmware. Answer the hardware-version question under the radio picker first, so the app can check the file against your version."
+  "safety.variant_unresolved_body": "This radio comes in hardware versions that need different firmware. Answer the hardware-version question under the radio picker first, so the app can check the file against your version.",
+
+  "dialog.about.auto_update": "Update automatically (checks once a day)",
+  "dialog.about.check_now": "Check for updates now",
+  "dialog.about.update_checking": "Checking for updates…",
+  "dialog.about.update_current": "You have the latest version.",
+  "dialog.about.update_ready": "Version {version} is ready. Click Restart to Update in the status bar to install it.",
+  "dialog.about.update_link": "Version {version} is available but cannot be installed automatically on this system. Use the Update Available link in the status bar.",
+  "dialog.about.update_failed": "Could not check for updates. Try again later.",
+  "dialog.about.update_busy": "An update check is already running.",
+  "safety.no_radio_title": "No radio selected",
+  "safety.no_radio_body": "Choose your radio in the radio picker before flashing, so the app can check the firmware file against it.\n\nIf your radio is not listed, choose \"Other KDH Radio\".",
+  "safety.download_no_pin": "No checked SHA-256 is known for the {radio} firmware, so the download was not started. Try again when you are online, or download the firmware yourself from {url} and choose it with Browse."
 }

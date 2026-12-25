@@ -147,8 +147,12 @@ def read_response_polling(ser, timeout_s=2.0):
     return cmd, cmd_args, data
 
 
-def send_command(ser, cmd, seed, data=b"", retries=5):
-    """Send command and wait for ACK. Retry on recoverable errors."""
+def send_command(ser, cmd, seed, data=b"", retries=5, log=None, chunk_index=None):
+    """Send command and wait for ACK. Retry on recoverable errors.
+
+    log(str), if given, also receives a line each time a firmware chunk
+    (CMD_UPDATE) is sent again after a timeout; chunk_index names it.
+    """
     packet = build_packet(cmd, seed, data)
     for attempt in range(retries):
         ser.reset_input_buffer()
@@ -182,6 +186,18 @@ def send_command(ser, cmd, seed, data=b"", retries=5):
         if resp is None:
             if attempt < retries - 1:
                 print(f"  Timeout, retrying ({attempt + 1}/{retries})...")
+                if cmd == CMD_UPDATE:
+                    # Behaviour unchanged (the resend works on real radios);
+                    # logged so a report shows it happened. Whether the
+                    # bootloader rewrites or appends a resent chunk is not
+                    # yet settled on hardware (flash-safety-gaps tasks).
+                    which = chunk_index if chunk_index is not None else seed
+                    msg = (f"  Chunk {which} resent after a timeout "
+                           f"(attempt {attempt + 2}/{retries})")
+                    if log:
+                        log(msg)
+                    else:
+                        print(msg)
                 time.sleep(0.1)
                 continue
             raise TimeoutError("No response from radio")
@@ -397,7 +413,8 @@ def flash_to_port(port: str, firmware: bytes,
             chunk = firmware[offset:offset + 1024]
             if len(chunk) < 1024:
                 chunk = chunk + b'\x00' * (1024 - len(chunk))
-            send_command(ser, CMD_UPDATE, i & 0xFF, chunk)
+            send_command(ser, CMD_UPDATE, i & 0xFF, chunk,
+                         log=_log, chunk_index=i)
             time.sleep(0.02)
             pct = ((i + 1) / total_chunks) * 100
             _prog(pct)

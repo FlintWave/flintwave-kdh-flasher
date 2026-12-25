@@ -25,6 +25,9 @@ a = Analysis(
     binaries=bundled_binaries,
     datas=[
         ('radios.json', '.'),
+        # Fallback hash pins for downloads when no manifest can be fetched
+        # or is cached (first launch offline); see firmware_manifest.py.
+        ('firmware_manifest.json', '.'),
         ('icon_128.png', '.'),
         ('USAGE.md', '.'),
         ('LICENSE', '.'),
@@ -33,6 +36,7 @@ a = Analysis(
         ('translations/en.json', 'translations'),
     ],
     hiddenimports=[
+        'version',
         'flash_firmware',
         'firmware_download',
         'firmware_manifest',
@@ -40,6 +44,8 @@ a = Analysis(
         'i18n',
         'rarfile',
         'updater',
+        # Ed25519 check of the signed update manifest (updater.verify_minisign)
+        'cryptography.hazmat.primitives.asymmetric.ed25519',
         'gui_main',
         'gui_dialogs',
         'gui_themes',

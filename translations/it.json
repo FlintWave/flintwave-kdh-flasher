@@ -4,7 +4,7 @@
     "language_label": "Italiano",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 87
+    "machine_translations_added": 102
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Esegui il flashing di firmware .kdhx su radio BTECH, Baofeng, Radtel\ne altre radio con bootloader KDH, da qualsiasi sistema operativo.",
@@ -316,10 +316,25 @@
   "safety.log_file_cleared": "Il file firmware {file} è stato rimosso perché la radio selezionata è cambiata. Scarica o scegli il firmware per la nuova radio.",
   "safety.close_while_flashing_title": "Scrittura in corso",
   "safety.close_while_flashing_body": "Il firmware è ancora in scrittura sulla radio. Chiudere ora la interrompe a metà e può impedire alla radio di avviarsi.\n\nAttendi che il registro indichi che la scrittura è completata o non riuscita, poi chiudi l'app.",
-  "safety.git_update_title": "Aggiornamento disponibile",
-  "safety.git_update_body": "È disponibile una versione più recente dell'app ({local} → {remote}). Aggiornare ora? L'app eseguirà git pull e poi si riavvierà.\n\nScegli No per mantenere questa versione; il link di aggiornamento resta nella barra di stato.",
   "safety.scraped_newer": "Su radtels.com potrebbe esserci una versione più recente: v{version}. Il pulsante Scarica usa ancora la versione verificata (con hash fissato). Per provare quella nuova, scaricala tu da {url} e sceglila con Sfoglia.",
   "safety.ports_busy_title": "Porte seriali in uso",
   "safety.ports_busy_body": "L'app sta ancora controllando le radio collegate. Attendi che la colonna Stato non mostri più «Sondaggio…», poi riprova.",
-  "safety.variant_unresolved_body": "Questa radio esiste in versioni hardware che richiedono firmware diversi. Rispondi prima alla domanda sulla versione hardware sotto il selettore della radio, così l'app può verificare il file per la tua versione."
+  "safety.variant_unresolved_body": "Questa radio esiste in versioni hardware che richiedono firmware diversi. Rispondi prima alla domanda sulla versione hardware sotto il selettore della radio, così l'app può verificare il file per la tua versione.",
+  "dialog.about.auto_update": "Aggiorna automaticamente (controlla una volta al giorno)",
+  "dialog.about.check_now": "Cerca aggiornamenti ora",
+  "dialog.about.update_checking": "Ricerca di aggiornamenti…",
+  "dialog.about.update_current": "Hai la versione più recente.",
+  "dialog.about.update_ready": "La versione {version} è pronta. Fai clic su «Riavvia per aggiornare» nella barra di stato per installarla.",
+  "dialog.about.update_link": "La versione {version} è disponibile ma non può essere installata automaticamente su questo sistema. Usa il link «Aggiornamento disponibile» nella barra di stato.",
+  "dialog.about.update_failed": "Impossibile cercare aggiornamenti. Riprova più tardi.",
+  "dialog.about.update_busy": "È già in corso una ricerca di aggiornamenti.",
+  "statusbar.update_checking": "Ricerca di aggiornamenti…",
+  "statusbar.update_downloading": "Download dell'aggiornamento…",
+  "statusbar.update_downloading_pct": "Aggiornamento… {pct}%",
+  "statusbar.restart_to_update": "Riavvia per aggiornare",
+  "statusbar.restart_tooltip": "La versione {version} è pronta per l'installazione. Fai clic per riavviare ora.",
+  "statusbar.update_busy_warning": "È in corso un'operazione. L'aggiornamento verrà installato al riavvio dell'app.",
+  "safety.no_radio_title": "Nessuna radio selezionata",
+  "safety.no_radio_body": "Scegli la tua radio nel selettore prima di eseguire il flash, così l'app può verificare il file del firmware.\n\nSe la tua radio non è nell'elenco, scegli \"Other KDH Radio\".",
+  "safety.download_no_pin": "Non è noto alcun SHA-256 verificato per il firmware della {radio}, quindi il download non è stato avviato. Riprova quando sei online, oppure scarica tu stesso il firmware da {url} e sceglilo con Sfoglia."
 }

@@ -28,6 +28,13 @@ _LEGACY_STATE_DIR = os.path.join(os.path.expanduser("~"), ".flintwave-kdh-flashe
 
 MANIFEST_CACHE_TTL = 300  # 5 minutes
 
+# The repository's firmware_manifest.json, shipped inside the app (build.spec
+# datas; source and git installs read it from the checkout). Used only when
+# neither a fetched nor a cached manifest is available, so a download always
+# has a SHA-256 pin, even on a first launch without network.
+BUNDLED_MANIFEST_FILE = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "firmware_manifest.json")
+
 
 def _migrate_state_dir():
     """One-shot rename of the pre-rebrand user-data dir.
@@ -75,8 +82,9 @@ def _save_state(state):
 def fetch_manifest(force=False):
     """Fetch the remote firmware manifest, with caching.
 
-    Returns the manifest dict (the "radios" key mapping radio IDs to info),
-    or None if fetch fails and no cache exists.
+    Returns the manifest dict (the "radios" key mapping radio IDs to info).
+    If the fetch fails: the cached copy, else the copy bundled with the app,
+    else None.
     """
     state = _load_state()
     cache = state.get("manifest_cache", {})
@@ -110,10 +118,20 @@ def fetch_manifest(force=False):
         return radios
 
     except Exception:
-        # Return stale cache if available
+        # Return stale cache if available, else the copy shipped with the app
         if cache.get("data"):
             return cache["data"]
+        return load_bundled_manifest()
+
+
+def load_bundled_manifest(path=None):
+    """The "radios" mapping of the manifest shipped with the app, or None."""
+    try:
+        with open(path or BUNDLED_MANIFEST_FILE, encoding="utf-8") as f:
+            radios = json.load(f).get("radios")
+    except (OSError, ValueError, AttributeError):
         return None
+    return radios if isinstance(radios, dict) and radios else None
 
 
 def get_radio_firmware_info(radio_id, manifest=None):
