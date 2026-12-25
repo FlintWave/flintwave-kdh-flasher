@@ -24,16 +24,22 @@ from gui_dialogs import (
     show_about_dialog,
     show_serial_permission_dialog,
 )
-from gui_themes import apply_theme, THEME_PALETTES, MOCHA_PALETTE
+from gui_themes import apply_theme, apply_fonts, LIGHT_TOKENS
 from gui_themes import _walk as _theme_walk, _style_widget as _theme_style_widget
+from theme_tokens import normalize_appearance, resolve_theme
 from gui_workflow import should_veto_close
 from gui_workflow import (
     compute_gates,
+    compute_menu_gates,
     HINT_STATES as WORKFLOW_HINT_STATES,
     RADIO_INFO_STATES,
+    TEXT_SCALES,
+    normalize_text_scale,
+    text_points,
 )
-from gui_titlebar import TitleBar
-from gui_statusbar import StatusBar, theme_toggle_glyph
+from gui_statusbar import StatusBar
+from gui_menus import MenuBar
+from gui_preferences import show_preferences_dialog
 from gui_columns import (
     FirmwareColumn, HandsetColumn, FlashColumn, radio_display_name,
 )
@@ -44,7 +50,6 @@ from gui_handset import HandsetController, PortGuard
 
 from version import VERSION
 
-FONT_SIZES = [9, 11, 12, 14, 16]
 
 
 class FlasherFrame(wx.Frame):
@@ -63,15 +68,13 @@ class FlasherFrame(wx.Frame):
         if saved_language != "en":
             i18n.set_language_sync_if_cached(saved_language)
 
-        # 16:9 default (1280x720), 16:9 minimum (960x540) for BalenaEtcher-like proportions.
-        # NO_BORDER hides the OS title bar; we draw our own.  RESIZE_BORDER keeps
-        # the window resizable from its edges.
+        # System-native window frame: the OS draws the title bar, maximize
+        # and edge resizing (the custom borderless chrome was removed in the
+        # interface redesign).
         super().__init__(None, title=t("app.title"),
-                         size=(1280, 720),
-                         style=wx.NO_BORDER | wx.RESIZE_BORDER |
-                         wx.MINIMIZE_BOX | wx.CLOSE_BOX |
-                         wx.CLIP_CHILDREN)
-        self.SetMinSize((960, 540))
+                         style=wx.DEFAULT_FRAME_STYLE | wx.CLIP_CHILDREN)
+        self.SetSize(self.FromDIP(wx.Size(1180, 780)))
+        self.SetMinSize(self.FromDIP(wx.Size(760, 520)))
 
         # Translation registry: list of (widget, kind, key) tuples populated by
         # _tr_label / _tr_tooltip. retranslate_ui walks this list to re-apply
@@ -82,11 +85,17 @@ class FlasherFrame(wx.Frame):
         self._rtl_targets = []
         self._prev_lang_index = i18n.index_of(i18n.current_code())
 
-        self.font_size = 12
-        self.current_theme = "mocha"
-        self.current_theme_palette = MOCHA_PALETTE
+        # Interface preferences (Preferences dialog / View menu), persisted
+        # in the state file via firmware_manifest.get_ui_pref.
+        self.text_scale = normalize_text_scale(fm.get_ui_pref("text_scale"))
+        self.font_size = text_points(self.text_scale)
+        family = fm.get_ui_pref("font_family")
+        self.font_family = family if family in ("sans", "serif", "dyslexic") \
+            else "sans"
+        self.appearance = normalize_appearance(fm.get_ui_pref("appearance"))
+        self.current_theme = resolve_theme(self.appearance, detect_os_dark())
+        self.current_theme_palette = LIGHT_TOKENS
         self._busy = False
-        self._restore_rect = None    # pre-maximize rect (emulated maximize)
         self._closing = False        # set on EVT_CLOSE so bg loops can stop
         self._terminal_state = None  # set to "complete"/"failed" by threads
         self._perm_dialog_shown = False  # serial-permission dialog: once per session
@@ -120,9 +129,9 @@ class FlasherFrame(wx.Frame):
         self.panel = panel
         root_sizer = wx.BoxSizer(wx.VERTICAL)
 
-        # ---- Custom title bar (replaces OS chrome) ----
-        self.title_bar = TitleBar(panel, self)
-        root_sizer.Add(self.title_bar, 0, wx.EXPAND)
+        # ---- Menu bar (File / View / Tools / Help) ----
+        self.menu_bar = MenuBar(self, self._menu_handlers())
+        self.SetMenuBar(self.menu_bar)
 
         # ---- Main splitter: three-column workflow above, instructions/log
         # below. Replaces the old fixed 2:1 sizer stack so the user can drag
@@ -162,22 +171,8 @@ class FlasherFrame(wx.Frame):
         col_handset = HandsetColumn(top_panel, self)
         col_flash = FlashColumn(top_panel, self)
 
-        # Bumped one size larger from previous 20pt to give more visual weight.
-        arrow_font = wx.Font(28, wx.FONTFAMILY_DEFAULT,
-                             wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD)
-        self.arrow1 = wx.StaticText(top_panel, label="›")  # firmware → handset
-        self.arrow1.SetFont(arrow_font)
-        self.arrow2 = wx.StaticText(top_panel, label="›")  # handset → flash
-        self.arrow2.SetFont(arrow_font)
-        # Pulse-state per arrow. Keyed by id(arrow) so we don't re-pulse
-        # on every redundant gating refresh.
-        self._arrow_pulse_timers = {}
-        self._arrow_unlocked = {id(self.arrow1): False, id(self.arrow2): False}
-
         top_row.Add(col_firmware, 1, wx.EXPAND | wx.ALL, 8)
-        top_row.Add(self.arrow1, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 4)
         top_row.Add(col_handset, 1, wx.EXPAND | wx.ALL, 8)
-        top_row.Add(self.arrow2, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 4)
         top_row.Add(col_flash, 1, wx.EXPAND | wx.ALL, 8)
         top_panel.SetSizer(top_row)
         self._top_panel = top_panel
@@ -260,49 +255,21 @@ class FlasherFrame(wx.Frame):
             splitter.Bind(wx.EVT_SPLITTER_SASH_POS_CHANGED,
                           self._on_sash_changed)
 
-        # ---- Bottom status bar: borderless text/icon links, darker background ----
+        # ---- Status line: version, language, text size + update notice ----
         self.status_bar_panel = StatusBar(panel, self)
-        # Keep frame-level handles to the widgets the frame updates directly
-        # (font/theme/lang labels, the update-available link).
-        self.font_btn = self.status_bar_panel.font_btn
-        self.theme_btn = self.status_bar_panel.theme_btn
-        self.lang_btn = self.status_bar_panel.lang_btn
         self.update_link = self.status_bar_panel.update_link
         self.restart_btn = self.status_bar_panel.restart_btn
         root_sizer.Add(self.status_bar_panel, 0, wx.EXPAND)
 
         panel.SetSizer(root_sizer)
 
-        # Manual edge-resize for the borderless window: compositors often
-        # ignore wx.RESIZE_BORDER without OS decorations, so the margin band
-        # of every edge-touching widget drives window_drag.resize_geometry.
-        from window_drag import EdgeResizeController
-        self._edge_resizer = EdgeResizeController(self)
-        self._edge_resizer.attach(
-            panel, self.title_bar, self.status_bar_panel, self._top_panel,
-            self._main_split, self._bottom_split,
-            self._instructions_outer, self.log_panel)
-
-        # Keep the title bar's maximize/restore glyph honest for WM-initiated
-        # changes (double-click restore, tiling, taskbar actions).
-        def _on_frame_size(event):
-            event.Skip()
-            try:
-                self.title_bar.update_maximize_glyph()
-            except Exception:
-                # Size events fire during construction/teardown when the
-                # title bar may not exist yet; the glyph is cosmetic.
-                pass
-        self.Bind(wx.EVT_SIZE, _on_frame_size)
-
         self.Centre()
 
         # Bind change events that update hint state
         self.file_path.Bind(wx.EVT_TEXT, self._on_state_change)
 
-        # Stop background loops cleanly when the window closes, and give the
-        # borderless frame (no OS chrome) a keyboard way to quit — otherwise a
-        # keyboard-only user has no route to close the app.
+        # Stop background loops cleanly when the window closes. File > Quit
+        # (Ctrl+Q) closes through the same veto-aware path; Ctrl+W too.
         self.Bind(wx.EVT_CLOSE, self._on_close)
         # Retain the id ref on the instance — a local would be garbage-collected
         # after __init__, freeing the id for recycling while the accelerator
@@ -311,10 +278,11 @@ class FlasherFrame(wx.Frame):
         self.Bind(wx.EVT_MENU, lambda e: self.Close(), id=self._close_id)
         self.SetAcceleratorTable(wx.AcceleratorTable([
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("W"), self._close_id),
-            wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("Q"), self._close_id),
-            wx.AcceleratorEntry(wx.ACCEL_CMD, ord("W"), self._close_id),
-            wx.AcceleratorEntry(wx.ACCEL_CMD, ord("Q"), self._close_id),
         ]))
+        self._apply_menu_state()
+        self.Bind(wx.EVT_SYS_COLOUR_CHANGED, self._on_sys_colour_changed)
+        if not self.details_shown():
+            wx.CallAfter(self._layout_details, False)
 
         # Initial population. Don't probe or auto-check anything yet — the
         # Handset column is gated until a radio + firmware are chosen, and
@@ -388,14 +356,12 @@ class FlasherFrame(wx.Frame):
         return (wx.Layout_RightToLeft if i18n.is_rtl()
                 else wx.Layout_LeftToRight)
 
-    def _language_button_label(self):
-        """Status-bar text for the language button — native label of the
-        currently active language, prefixed with a globe glyph so it's
-        visually distinct from the textual font/theme controls."""
+    def _language_label(self):
+        """Native label of the active language (status line)."""
         for code, label in i18n.LANGUAGES:
             if code == i18n.current_code():
-                return f"\U0001F310 {label}"
-        return "\U0001F310"  # globe alone if current code is unknown
+                return label
+        return i18n.current_code()
 
     def _open_language_dialog(self):
         """Modal language picker. Single-select listbox with native-script
@@ -403,7 +369,9 @@ class FlasherFrame(wx.Frame):
         Cancel reverts."""
         dlg = wx.Dialog(self, title=t("dialog.language.title"),
                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-        dlg.SetMinSize((320, 360))
+        dlg.SetMinSize(dlg.FromDIP(wx.Size(320, 360)))
+        from gui_themes import prepare_dialog
+        prepare_dialog(self, dlg)
 
         sizer = wx.BoxSizer(wx.VERTICAL)
         prompt = wx.StaticText(dlg, label=t("dialog.language.prompt"))
@@ -449,7 +417,11 @@ class FlasherFrame(wx.Frame):
         code, label = i18n.LANGUAGES[idx]
         if code == i18n.current_code():
             return
+        self._switch_language(code)
 
+    def _switch_language(self, code):
+        """Switch the interface language, downloading the catalog if needed."""
+        label = dict(i18n.LANGUAGES).get(code, code)
         try:
             self.log_msg(t("lang.downloading").format(language=label))
         except Exception:
@@ -463,8 +435,6 @@ class FlasherFrame(wx.Frame):
                     except Exception:
                         pass
                     self.retranslate_ui()
-                    self.lang_btn.SetLabel(self._language_button_label())
-                    self.status_bar_panel.Layout()
                 else:
                     try:
                         self.log_msg(t("lang.download_failed").format(language=_label))
@@ -502,13 +472,10 @@ class FlasherFrame(wx.Frame):
             self.SetTitle(t("app.title"))
         except Exception:
             pass
-        title_bar = getattr(self, "title_bar", None)
-        title_label = getattr(title_bar, "title_label", None)
-        if title_label is not None:
-            try:
-                title_label.SetLabel(t("app.title"))
-            except Exception:
-                pass
+        try:
+            self.menu_bar.retranslate()
+        except Exception:
+            pass
 
         # Re-apply every registered label / tooltip.
         for widget, kind, key in self._i18n_widgets:
@@ -545,12 +512,9 @@ class FlasherFrame(wx.Frame):
         except Exception:
             pass
 
-        # Language button reflects the active language by name; refresh it
-        # whenever any language change comes through retranslate_ui.
+        # The status line names the active language.
         try:
-            if hasattr(self, "lang_btn"):
-                self.lang_btn.SetLabel(self._language_button_label())
-                self.status_bar_panel.Layout()
+            self.status_bar_panel.refresh_line()
         except Exception:
             pass
 
@@ -597,16 +561,6 @@ class FlasherFrame(wx.Frame):
             self._column_headings = []
         self._column_headings.append(h)
         return h
-
-    def _toggle_theme(self):
-        """Switch between mocha (dark) and latte (light), re-render everything."""
-        new_theme = "latte" if self.current_theme == "mocha" else "mocha"
-        apply_theme(self, new_theme)
-        # Re-glyph the toggle to point at the *next* destination.
-        self.theme_btn.SetLabel(theme_toggle_glyph(self.current_theme))
-        # Force a repaint of every dialog-style child so they pick up the swap.
-        self.panel.Layout()
-        self.panel.Refresh()
 
     # ------------------------------------------------------------------
     # Wrap helpers
@@ -721,78 +675,13 @@ class FlasherFrame(wx.Frame):
             except Exception:
                 pass
 
-        # Pulse only ONE arrow at a time, on the gate that just transitioned:
-        #   - arrow1 (firmware → handset) pulses when firmware becomes ready
-        #   - arrow2 (handset → flash) pulses when a handset becomes checked
-        # Tracking the gates independently keeps them from firing together
-        # in the case where a handset was auto-checked before firmware was
-        # selected (which would otherwise unlock Flash the moment firmware
-        # loads, double-pulsing).
-        for arrow, gate_now in ((self.arrow1, firmware),
-                                (self.arrow2, handset)):
-            gate_before = self._arrow_unlocked.get(id(arrow), False)
-            if gate_now and not gate_before:
-                self._pulse_arrow(arrow)
-                # When the Handset column unlocks (firmware gate flips on),
-                # kick off the first probe of the connected ports. Until
-                # this point we deliberately leave the list passive so we
-                # never touch serial devices the user hasn't unlocked yet.
-                if arrow is self.arrow1:
-                    self._refresh_handset_ports(probe=True)
-            self._arrow_unlocked[id(arrow)] = gate_now
-
-    def _pulse_arrow(self, arrow, cycles=3):
-        """Pulse a column-separator arrow with a green glow.
-
-        Each cycle fades the arrow's foreground from the current text color
-        up to a saturated bright green and back. Tuned slow enough (~750ms
-        per cycle) to be obviously animated rather than a single brief flash.
-        """
-        # Cancel any in-flight pulse on this arrow first so re-triggers don't
-        # stack. wx.Timer instances stored by id(arrow).
-        old_timer = self._arrow_pulse_timers.get(id(arrow))
-        if old_timer and old_timer.IsRunning():
-            old_timer.Stop()
-
-        palette = self.current_theme_palette or MOCHA_PALETTE
-        normal = wx.Colour(*palette[3])     # text
-        # Override the palette green with a brighter, more saturated value so
-        # it reads as a "glow" against either Mocha or Latte backgrounds.
-        glow = wx.Colour(80, 250, 120)
-
-        steps_per_cycle = 15        # smoother fade
-        total_steps = cycles * steps_per_cycle
-        interval_ms = 50            # 15 * 50 = 750 ms per cycle
-
-        state = {"i": 0}
-        timer = wx.Timer(self)
-
-        def lerp_color(t):
-            """Triangle wave between normal (t=0) and glow (t=0.5) and back."""
-            if t < 0.5:
-                k = t * 2
-            else:
-                k = (1 - t) * 2
-            r = int(normal.Red() + (glow.Red() - normal.Red()) * k)
-            g = int(normal.Green() + (glow.Green() - normal.Green()) * k)
-            b = int(normal.Blue() + (glow.Blue() - normal.Blue()) * k)
-            return wx.Colour(r, g, b)
-
-        def on_tick(evt, _arrow=arrow, _state=state, _timer=timer):
-            i = _state["i"]
-            if i >= total_steps:
-                _timer.Stop()
-                _arrow.SetForegroundColour(normal)
-                _arrow.Refresh()
-                return
-            cycle_t = (i % steps_per_cycle) / steps_per_cycle
-            _arrow.SetForegroundColour(lerp_color(cycle_t))
-            _arrow.Refresh()
-            _state["i"] += 1
-
-        self.Bind(wx.EVT_TIMER, on_tick, timer)
-        self._arrow_pulse_timers[id(arrow)] = timer
-        timer.Start(interval_ms)
+        # The first probe runs when the port list unlocks (firmware gate flips
+        # on); until then the list stays passive so no serial device the user
+        # has not reached yet is touched.
+        if firmware and not getattr(self, "_handset_unlocked", False):
+            self._refresh_handset_ports(probe=True)
+        self._handset_unlocked = firmware
+        self._apply_menu_state()
 
     # ------------------------------------------------------------------
     # Font controls (theme has a Mocha/Latte toggle in the status bar)
@@ -826,33 +715,6 @@ class FlasherFrame(wx.Frame):
                 self._main_split.SetSashPosition(clamped)
 
         wx.CallAfter(_reclamp)
-
-    def toggle_maximize(self):
-        """Maximize or restore the window.
-
-        Manual implementation: window managers commonly refuse maximize
-        hints for borderless windows (wx.Frame.Maximize is a no-op here), so
-        we emulate it — remember the normal rect, size to the display's work
-        area, and restore the saved rect on toggle. The splitters reflow via
-        their gravity + re-clamp size handlers.
-        """
-        if self._restore_rect is not None:
-            rect, self._restore_rect = self._restore_rect, None
-            self.SetSize(rect)
-        else:
-            self._restore_rect = self.GetRect()
-            display = wx.Display(max(0, wx.Display.GetFromWindow(self)))
-            self.SetSize(display.GetClientArea())
-        try:
-            self.title_bar.update_maximize_glyph()
-        except Exception:
-            # Cosmetic: a glyph update must never break the maximize itself
-            # (e.g. during teardown when the title bar is already gone).
-            pass
-
-    def is_app_maximized(self):
-        """True when maximized — ours (emulated) or the WM's, either way."""
-        return self._restore_rect is not None or self.IsMaximized()
 
     def _clamp_bottom_sash(self, position):
         """Instructions keeps at least half the width (Log <= Instructions),
@@ -918,70 +780,193 @@ class FlasherFrame(wx.Frame):
             pass
 
     def _set_font_size(self, size):
+        """Apply a body point size (and the font choice) to every widget.
+
+        Roles set on widgets (``_fw_font_role``: heading/title/bold/mono/
+        small) keep their relative sizes; dialogs get the same treatment via
+        gui_themes.apply_theme_to_dialog."""
         self.font_size = size
-        mono = wx.Font(size, wx.FONTFAMILY_TELETYPE, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
-        ui = wx.Font(size, wx.FONTFAMILY_DEFAULT, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
-        ui_bold = wx.Font(size, wx.FONTFAMILY_DEFAULT, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD)
-        flash_font = wx.Font(size + 3, wx.FONTFAMILY_DEFAULT,
-                             wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD)
-        heading_font = wx.Font(size + 3, wx.FONTFAMILY_DEFAULT,
-                               wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD)
-
-        headings = set(getattr(self, "_column_headings", []))
-
-        # Recursive walk so deeply nested controls (column boxes, hints, status bar)
-        # all pick up the font change
-        def walk(w):
-            yield w
-            try:
-                for c in w.GetChildren():
-                    yield from walk(c)
-            except Exception:
-                return
-
-        # Arrows get their own (larger) font; don't let the font cycler stomp it.
-        arrow_font = wx.Font(size + 16, wx.FONTFAMILY_DEFAULT,
-                             wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD)
-        arrows = {self.arrow1, self.arrow2}
-
-        for w in walk(self.panel):
-            if w is self.log:
-                w.SetFont(mono)
-            elif w is self.flash_btn:
-                w.SetFont(flash_font)
-            elif w is self.hint_title:
-                w.SetFont(ui_bold)
-            elif w in headings:
-                w.SetFont(heading_font)
-            elif w in arrows:
-                w.SetFont(arrow_font)
-            elif isinstance(w, wx.adv.HyperlinkCtrl):
-                continue
-            elif isinstance(w, wx.TextCtrl):
-                w.SetFont(mono)
-            else:
-                try:
-                    w.SetFont(ui)
-                except Exception:
-                    pass
-
-        self._on_hints_size_force()
+        self.log._fw_mono = True
+        apply_fonts(self.panel, self)
         self.panel.Layout()
         self.panel.Refresh()
 
-    def _on_hints_size_force(self):
-        # Legacy no-op (TextCtrl handles its own wrap/resize).
+    # ------------------------------------------------------------------
+    # Preferences: text size, font, appearance, language, updates
+    # ------------------------------------------------------------------
+
+    def _menu_handlers(self):
+        return {
+            "open_file": lambda: self.on_browse(None),
+            "preferences": self.on_preferences,
+            "quit": self.Close,
+            "text_scale": self.set_text_scale,
+            "larger": lambda: self._step_text_scale(+1),
+            "smaller": lambda: self._step_text_scale(-1),
+            "reset_size": lambda: self.set_text_scale(100),
+            "appearance": self.set_appearance,
+            "language": self._open_language_dialog,
+            "details": self.toggle_details,
+            "dry_run": lambda: self.on_dry_run(None),
+            "diagnostics": lambda: self.on_diag(None),
+            "read_version": lambda: self.on_read_version(None),
+            "enter_version": self.on_enter_version,
+            "rollback": lambda: self.on_rollback(None),
+            "usage": lambda: self.on_usage_guide(None),
+            "check_updates": self.on_check_updates_now,
+            "about": lambda: self.on_about(None),
+        }
+
+    def _apply_menu_state(self):
+        """Menu checks (text size, appearance, details) and gating."""
+        bar = getattr(self, "menu_bar", None)
+        if bar is None:
+            return
+        bar.check_scale(self.text_scale)
+        bar.check_appearance(self.appearance)
+        bar.set_details_checked(self.details_shown())
+        try:
+            gates = compute_menu_gates(
+                firmware_ready=self._firmware_ready(),
+                port_ticked=bool(self._selected_handset_indices()),
+                radio_resolved=self._get_selected_radio() is not None,
+                busy=self._busy)
+        except Exception:
+            return
+        bar.apply_gates(gates)
+
+    def set_text_scale(self, scale):
+        self.text_scale = normalize_text_scale(scale)
+        try:
+            fm.set_ui_pref("text_scale", self.text_scale)
+        except Exception:
+            pass
+        self._set_font_size(text_points(self.text_scale))
+        self.status_bar_panel.refresh_line()
+        self._apply_menu_state()
+        self._fit_min_size()
+
+    def _step_text_scale(self, direction):
+        idx = TEXT_SCALES.index(self.text_scale)
+        idx = max(0, min(len(TEXT_SCALES) - 1, idx + direction))
+        self.set_text_scale(TEXT_SCALES[idx])
+
+    def set_font_family(self, family):
+        self.font_family = family if family in ("sans", "serif", "dyslexic") \
+            else "sans"
+        try:
+            fm.set_ui_pref("font_family", self.font_family)
+        except Exception:
+            pass
+        self._set_font_size(self.font_size)
+
+    def set_appearance(self, appearance):
+        self.appearance = normalize_appearance(appearance)
+        try:
+            fm.set_ui_pref("appearance", self.appearance)
+        except Exception:
+            pass
+        self.apply_current_theme()
+        self._apply_menu_state()
+
+    def apply_current_theme(self):
+        apply_theme(self, resolve_theme(self.appearance, detect_os_dark()))
+        self._set_font_size(self.font_size)
+
+    def _on_sys_colour_changed(self, event):
+        event.Skip()
+        if self.appearance == "system":
+            wx.CallAfter(self.apply_current_theme)
+
+    def details_shown(self):
+        return bool(fm.get_ui_pref("details_shown"))
+
+    def toggle_details(self):
+        self.show_details(not self.details_shown())
+
+    def show_details(self, shown):
+        try:
+            fm.set_ui_pref("details_shown", bool(shown))
+        except Exception:
+            pass
+        self._layout_details(bool(shown))
+        self._apply_menu_state()
+
+    def _layout_details(self, shown):
+        """Show or hide the log pane (stage 1: the bottom splitter's right)."""
+        split = getattr(self, "_bottom_split", None)
+        if split is None:
+            return
+        if shown and not split.IsSplit():
+            self.log_panel.Show()
+            split.SplitVertically(self._instructions_outer, self.log_panel)
+            wx.CallAfter(self._apply_sash_ratios)
+        elif not shown and split.IsSplit():
+            split.Unsplit(self.log_panel)
+
+    def _fit_min_size(self):
+        """Keep the minimum window size usable at the current text size."""
+        base = self.FromDIP(wx.Size(760, 520))
+        grow = (self.text_scale - 100) / 100.0
+        self.SetMinSize(wx.Size(int(base.width * (1 + 0.35 * grow)),
+                                int(base.height * (1 + 0.25 * grow))))
+
+    def on_preferences(self):
+        result = show_preferences_dialog(self)
+        if result:
+            self.apply_preferences(result)
+
+    def apply_preferences(self, result):
+        """Apply and persist a gui_preferences.preferences_result dict."""
+        import updater
+        if result["font_family"] != self.font_family:
+            self.font_family = result["font_family"]
+            try:
+                fm.set_ui_pref("font_family", self.font_family)
+            except Exception:
+                pass
+        if result["appearance"] != self.appearance:
+            self.set_appearance(result["appearance"])
+        self.set_text_scale(result["text_scale"])
+        try:
+            if result["auto_update"] != updater.auto_update_enabled():
+                updater.set_auto_update(result["auto_update"])
+        except Exception:
+            pass
+        if result["language"] != i18n.current_code():
+            self._switch_language(result["language"])
+
+    def on_enter_version(self):
+        """Tools > Enter the version on my radio: the manual version entry
+        (the same dialog the flash flow uses when no version is known)."""
+        if self._busy:
+            return
+        radio = self._get_selected_radio()
+        if not radio:
+            return
+        radio_name = radio.get("name", t("fallback.radio_name"))
+        got = self.flash.ask_installed_version(
+            radio, radio_name, fm.get_user_version(radio["id"]) or "")
+        if got:
+            self.log_msg(t("log.version_saved").format(
+                version=got.version, radio=radio_name))
+            self._refresh_installed_line()
+
+    def _refresh_installed_line(self):
+        """Hook for the step-1 installed-version line (stage 2)."""
         pass
 
-    def _cycle_font(self):
-        try:
-            idx = FONT_SIZES.index(self.font_size)
-        except ValueError:
-            idx = -1
-        new_size = FONT_SIZES[(idx + 1) % len(FONT_SIZES)]
-        self._set_font_size(new_size)
-        self.font_btn.SetLabel(f"{new_size}pt")
-        self.status_bar_panel.Layout()
+    def on_check_updates_now(self):
+        """Help > Check for updates now: run the manual check and report."""
+        from gui_dialogs import update_status_text
+
+        def done(result):
+            try:
+                wx.MessageBox(update_status_text(result), t("app.title"),
+                              wx.OK | wx.ICON_INFORMATION, self)
+            except RuntimeError:
+                pass
+        self.download.check_update_now(on_result=done)
 
     # ------------------------------------------------------------------
     # Hint state machine
@@ -1090,9 +1075,10 @@ class FlasherFrame(wx.Frame):
                 sizer.Add(link, 0, wx.TOP, 2)
 
         # Match the surrounding theme (children built after apply_theme ran).
-        palette = self.current_theme_palette or MOCHA_PALETTE
+        palette = self.current_theme_palette or LIGHT_TOKENS
         for w in _theme_walk(panel):
             _theme_style_widget(w, palette)
+        apply_fonts(panel, self)
 
         panel.Show()
         panel.GetParent().Layout()
@@ -1411,32 +1397,29 @@ class FlasherFrame(wx.Frame):
         self.flash.diag_thread(job)
 
 
-def detect_os_theme():
-    """Return 'mocha' or 'latte' based on the host OS's color scheme.
+def detect_os_dark():
+    """True when the OS uses a dark colour scheme.
 
-    Uses wx.SystemSettings.GetAppearance() (cross-platform: GTK on Linux,
-    AppKit on macOS, UxTheme on Windows). Falls back to 'mocha' on any
-    error so users on older wxPython still get a usable theme.
-    """
+    wx.SystemSettings.GetAppearance() covers GTK, macOS and Windows; any
+    error (older wxPython) reads as light."""
     try:
-        appearance = wx.SystemSettings.GetAppearance()
-        return "mocha" if appearance.IsUsingDarkBackground() else "latte"
+        return bool(wx.SystemSettings.GetAppearance().IsDark())
     except Exception:
-        return "mocha"
+        try:
+            return bool(wx.SystemSettings.GetAppearance()
+                        .IsUsingDarkBackground())
+        except Exception:
+            return False
 
 
 def main():
     app = wx.App()
     frame = FlasherFrame()
-    initial_theme = detect_os_theme()
-    frame.current_theme = initial_theme
-    frame.theme_btn.SetLabel(theme_toggle_glyph(initial_theme))
     frame.Show()
     wx.CallAfter(frame._check_serial_permissions)
-    apply_theme(frame, initial_theme)
-    # Apply the default font size to every widget so the user gets 12pt UI on
-    # first launch (instead of only after they cycle the font button).
-    frame._set_font_size(frame.font_size)
+    # Theme and the persisted text size / font apply to every widget.
+    frame.apply_current_theme()
+    frame._fit_min_size()
     app.MainLoop()
 
 

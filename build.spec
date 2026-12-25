@@ -34,6 +34,11 @@ a = Analysis(
         # Bundle the canonical English catalog. Other locales are fetched on
         # demand from the GitHub repo and cached under ~/.flintwave-flash/.
         ('translations/en.json', 'translations'),
+        # Dyslexia-friendly font (OpenDyslexic, SIL OFL 1.1) for the
+        # Preferences font option, loaded with wx.Font.AddPrivateFont.
+        ('assets/fonts/OpenDyslexic-Regular.otf', 'assets/fonts'),
+        ('assets/fonts/OpenDyslexic-Bold.otf', 'assets/fonts'),
+        ('assets/fonts/OFL.txt', 'assets/fonts'),
     ],
     hiddenimports=[
         'version',
@@ -49,6 +54,10 @@ a = Analysis(
         'gui_main',
         'gui_dialogs',
         'gui_themes',
+        'theme_tokens',
+        'gui_cards',
+        'gui_menus',
+        'gui_preferences',
         'gui_ports',
         'serial',
         'serial.tools',

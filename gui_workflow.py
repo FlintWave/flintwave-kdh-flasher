@@ -131,3 +131,121 @@ def should_veto_close(busy, busy_state, can_veto):
     """True when a window close must be refused: a flash is writing to a radio
     and the close event can be vetoed (a forced close, e.g. logout, cannot)."""
     return bool(can_veto) and bool(busy) and busy_state == "flashing"
+
+
+# ---------------------------------------------------------------------------
+# Interface redesign (openspec/changes/interface-redesign): the three stacked
+# steps, menu gating and text size. Pure, like everything above.
+# ---------------------------------------------------------------------------
+
+# Text size choices offered in Preferences, in percent of the base size.
+TEXT_SCALES = (100, 125, 150, 175, 200)
+DEFAULT_TEXT_SCALE = 100
+# Point size of the body text at 100 %.
+BASE_POINT_SIZE = 11
+
+
+def normalize_text_scale(value):
+    """Nearest offered text scale for any stored value (bad input -> 100)."""
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_TEXT_SCALE
+    return min(TEXT_SCALES, key=lambda s: (abs(s - value), s))
+
+
+def text_points(scale, base=BASE_POINT_SIZE):
+    """Body point size for a text scale (100 % -> base)."""
+    return max(6, int(round(base * normalize_text_scale(scale) / 100.0)))
+
+
+# Step numbers.
+STEP_RADIO, STEP_CONNECT, STEP_FLASH = 1, 2, 3
+
+StepState = namedtuple("StepState", ["active", "finished"])
+
+
+def compute_step_state(radio_resolved, firmware_ready, handset_ready,
+                       busy=False, busy_state=None, terminal_state=None,
+                       reopen=None):
+    """Which step is expanded and which ones are finished.
+
+    * Step 1 is finished when a radio is resolved and a firmware file exists.
+    * Step 2 is finished when step 1 is and at least one port is ticked.
+    * The active step is the first unfinished one. A finished step the user
+      reopened with "Change" (``reopen``) is shown instead, but never one
+      after the first unfinished step.
+    * While busy: a download keeps step 1 open; flashing, dry run, diagnostics
+      and a version read show step 3. A terminal outcome (flash complete,
+      failed, ...) keeps step 3 open so the result stays in view.
+    """
+    finished = set()
+    if radio_resolved and firmware_ready:
+        finished.add(STEP_RADIO)
+        if handset_ready:
+            finished.add(STEP_CONNECT)
+    first_open = next(s for s in (STEP_RADIO, STEP_CONNECT, STEP_FLASH)
+                      if s not in finished)
+    if busy:
+        if busy_state == "downloading":
+            return StepState(STEP_RADIO, frozenset(finished - {STEP_RADIO}))
+        return StepState(STEP_FLASH, frozenset(finished))
+    if terminal_state in TERMINAL_STATES and first_open == STEP_FLASH:
+        return StepState(STEP_FLASH, frozenset(finished))
+    active = first_open
+    if reopen in (STEP_RADIO, STEP_CONNECT) and reopen < first_open:
+        active = reopen
+    return StepState(active, frozenset(finished))
+
+
+# Which step each hint state's text belongs to (the text is shown in that step).
+_HINT_STEP = {
+    "no_firmware": STEP_RADIO,
+    "downloading": STEP_RADIO,
+    "no_handset": STEP_CONNECT,
+}
+
+
+def hint_step(state):
+    """Step whose card shows the hint text for ``state`` (default: step 3)."""
+    return _HINT_STEP.get(state, STEP_FLASH)
+
+
+MenuGates = namedtuple("MenuGates", [
+    "dry_run", "diagnostics", "read_version", "enter_version", "rollback",
+    "open_file"])
+
+
+def compute_menu_gates(firmware_ready, port_ticked, radio_resolved, busy):
+    """Enabled state of the File and Tools menu items.
+
+    Dry run needs only a firmware file; diagnostics only a ticked port;
+    reading the version needs a radio and a port; entering the version and
+    installing an older version need a radio. Nothing runs while busy.
+    """
+    idle = not busy
+    return MenuGates(
+        dry_run=idle and bool(firmware_ready),
+        diagnostics=idle and bool(port_ticked),
+        read_version=idle and bool(radio_resolved) and bool(port_ticked),
+        enter_version=idle and bool(radio_resolved),
+        rollback=idle and bool(radio_resolved),
+        open_file=idle,
+    )
+
+
+def progress_text_parts(pct, total_blocks):
+    """(block, total, percent) for the progress label.
+
+    The flasher reports a percentage; when the number of blocks is known
+    (file size / block size) the label also says which block is being sent.
+    ``block`` is None when ``total_blocks`` is unknown.
+    """
+    try:
+        pct = max(0, min(100, int(pct)))
+    except (TypeError, ValueError):
+        pct = 0
+    if not total_blocks:
+        return None, None, pct
+    block = min(total_blocks, max(0, int(round(total_blocks * pct / 100.0))))
+    return block, total_blocks, pct

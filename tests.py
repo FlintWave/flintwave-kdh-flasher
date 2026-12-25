@@ -798,48 +798,46 @@ class TestReportGeneration(unittest.TestCase):
         self.assertIn("short log", report)
 
 
-class TestThemePalettes(unittest.TestCase):
-    """Verify Mocha (dark) and Latte (light) palettes are well-formed."""
+class TestThemeTokens(unittest.TestCase):
+    """Named colour tokens (theme_tokens) and their WCAG contrast ratios."""
 
-    def _check_palette_shape(self, palette, name):
-        self.assertEqual(len(palette), 7,
-                         f"{name} palette must have exactly 7 color tuples")
-        for i, color in enumerate(palette):
-            self.assertEqual(len(color), 3, f"{name} color {i} is not RGB")
-            for ch in color:
-                self.assertIsInstance(ch, int)
-                self.assertTrue(0 <= ch <= 255,
-                                f"{name} color {i} channel out of range: {ch}")
+    def setUp(self):
+        import theme_tokens
+        self.tt = theme_tokens
 
-    def _import_gui_themes(self):
-        import importlib
-        try:
-            return importlib.import_module("gui_themes")
-        except ImportError:
-            self.skipTest("gui_themes not importable in this environment")
+    def test_both_themes_have_the_same_named_tokens(self):
+        self.assertEqual(set(self.tt.LIGHT), set(self.tt.DARK))
+        for name, tokens in self.tt.THEMES.items():
+            for key, value in tokens.items():
+                rgb = self.tt.hex_to_rgb(value)
+                self.assertEqual(len(rgb), 3, (name, key))
 
-    def test_mocha_palette_shape(self):
-        gt = self._import_gui_themes()
-        self._check_palette_shape(gt.MOCHA_PALETTE, "Mocha")
+    def test_mockup_colours(self):
+        self.assertEqual(self.tt.LIGHT["accent"], "#1d4ed8")
+        self.assertEqual(self.tt.LIGHT["card_outline"], "#d5d8e0")
+        self.assertEqual(self.tt.DARK["accent"], "#9db8ff")
+        self.assertEqual(self.tt.DARK["warning_outline"], "#f0c674")
 
-    def test_latte_palette_shape(self):
-        gt = self._import_gui_themes()
-        self._check_palette_shape(gt.LATTE_PALETTE, "Latte")
+    def test_contrast_maths(self):
+        self.assertAlmostEqual(self.tt.contrast_ratio("#000000", "#ffffff"), 21.0, 3)
+        self.assertAlmostEqual(self.tt.contrast_ratio("#777777", "#777777"), 1.0, 3)
 
-    def test_theme_palettes_keys(self):
-        """THEME_PALETTES exposes both 'mocha' and 'latte'."""
-        gt = self._import_gui_themes()
-        self.assertEqual(set(gt.THEME_PALETTES.keys()), {"mocha", "latte"})
-        self.assertEqual(gt.THEME_PALETTES["mocha"], gt.MOCHA_PALETTE)
-        self.assertEqual(gt.THEME_PALETTES["latte"], gt.LATTE_PALETTE)
+    def test_every_pair_meets_wcag_aa(self):
+        for theme, fg, bg, ratio, minimum, label in self.tt.contrast_table():
+            self.assertGreaterEqual(ratio, minimum, (theme, label, ratio))
+        # Text pairs are held to 4.5:1 and control outlines to 3:1.
+        mins = {label: m for _fg, _bg, m, label in self.tt.CONTRAST_PAIRS}
+        self.assertEqual(mins["body text on a card"], 4.5)
+        self.assertEqual(mins["control outline on a card"], 3.0)
+        self.assertEqual(mins["active step outline / accent text"], 3.0)
 
-    def test_palettes_actually_differ(self):
-        """Sanity check — Mocha base must be dark, Latte base must be light."""
-        gt = self._import_gui_themes()
-        mocha_base_brightness = sum(gt.MOCHA_PALETTE[0])
-        latte_base_brightness = sum(gt.LATTE_PALETTE[0])
-        self.assertLess(mocha_base_brightness, latte_base_brightness,
-                        "Mocha base should be darker than Latte base")
+    def test_appearance_normalising(self):
+        self.assertEqual(self.tt.normalize_appearance("mocha"), "dark")
+        self.assertEqual(self.tt.normalize_appearance("latte"), "light")
+        self.assertEqual(self.tt.normalize_appearance("bogus"), "system")
+        self.assertEqual(self.tt.resolve_theme("system", True), "dark")
+        self.assertEqual(self.tt.resolve_theme("system", False), "light")
+        self.assertEqual(self.tt.resolve_theme("light", True), "light")
 
 
 class TestHintCopy(unittest.TestCase):
@@ -2546,135 +2544,6 @@ class TestWorkflowStateMachine(unittest.TestCase):
         self.assertIs(g.flash, True)
 
 
-class TestEdgeResize(unittest.TestCase):
-    """Pure geometry for the borderless window's manual edge-resize."""
-
-    def test_hit_test_zones(self):
-        from window_drag import hit_test_edge
-        w, h = 200, 100
-        self.assertEqual(hit_test_edge(3, 3, w, h), "topleft")
-        self.assertEqual(hit_test_edge(197, 3, w, h), "topright")
-        self.assertEqual(hit_test_edge(3, 97, w, h), "bottomleft")
-        self.assertEqual(hit_test_edge(197, 97, w, h), "bottomright")
-        self.assertEqual(hit_test_edge(3, 50, w, h), "left")
-        self.assertEqual(hit_test_edge(197, 50, w, h), "right")
-        self.assertEqual(hit_test_edge(100, 3, w, h), "top")
-        self.assertEqual(hit_test_edge(100, 97, w, h), "bottom")
-        self.assertIsNone(hit_test_edge(100, 50, w, h))
-        self.assertIsNone(hit_test_edge(9, 50, w, h, margin=8))
-
-    def test_resize_right_bottom_grows_in_place(self):
-        from window_drag import resize_geometry
-        pos, size = resize_geometry("bottomright", (10, 20), (400, 300),
-                                    (410, 320), (460, 350), (100, 100))
-        self.assertEqual(pos, (10, 20))       # origin anchored
-        self.assertEqual(size, (450, 330))
-
-    def test_resize_left_top_anchors_opposite_edge(self):
-        from window_drag import resize_geometry
-        pos, size = resize_geometry("topleft", (100, 100), (400, 300),
-                                    (100, 100), (130, 120), (100, 100))
-        self.assertEqual(size, (370, 280))
-        # bottom-right corner stays at (500, 400)
-        self.assertEqual((pos[0] + size[0], pos[1] + size[1]), (500, 400))
-
-    def test_resize_clamps_to_min_without_sliding(self):
-        from window_drag import resize_geometry
-        pos, size = resize_geometry("left", (100, 100), (400, 300),
-                                    (100, 100), (900, 100), (150, 100))
-        self.assertEqual(size, (150, 300))
-        # right edge must not move even though the drag overshot the minimum
-        self.assertEqual(pos[0] + size[0], 500)
-
-
-class TestWindowDragger(unittest.TestCase):
-    """Drag-to-move math extracted from the title bar (window_drag).
-
-    Pure arithmetic, no wxWidgets — driven here with plain vector objects and a
-    fake window so the borderless-window drag behavior is testable headlessly.
-    """
-
-    class Vec:
-        __slots__ = ("x", "y")
-
-        def __init__(self, x, y):
-            self.x, self.y = x, y
-
-        def __add__(self, o):
-            return TestWindowDragger.Vec(self.x + o.x, self.y + o.y)
-
-        def __sub__(self, o):
-            return TestWindowDragger.Vec(self.x - o.x, self.y - o.y)
-
-        def __eq__(self, o):
-            return isinstance(o, TestWindowDragger.Vec) and (self.x, self.y) == (o.x, o.y)
-
-        def __repr__(self):
-            return f"Vec({self.x}, {self.y})"
-
-    class FakeWindow:
-        def __init__(self, pos):
-            self.pos = pos
-            self.move_calls = 0
-
-        def GetPosition(self):
-            return self.pos
-
-        def Move(self, p):
-            self.pos = p
-            self.move_calls += 1
-
-    def setUp(self):
-        from window_drag import WindowDragger
-        self.WindowDragger = WindowDragger
-        self.mouse = self.Vec(0, 0)
-        self.win = self.FakeWindow(self.Vec(100, 100))
-        self.dragger = WindowDragger(self.win, lambda: self.mouse)
-
-    def test_inactive_until_begin(self):
-        self.assertFalse(self.dragger.active)
-
-    def test_drag_follows_pointer_delta(self):
-        self.mouse = self.Vec(120, 110)     # grab 20,10 into the window
-        self.dragger.begin()
-        self.assertTrue(self.dragger.active)
-        self.mouse = self.Vec(150, 115)     # pointer moves +30,+5
-        self.dragger.drag()
-        self.assertEqual(self.win.pos, self.Vec(130, 105))
-        self.mouse = self.Vec(90, 90)       # pointer moves to a new spot
-        self.dragger.drag()
-        self.assertEqual(self.win.pos, self.Vec(70, 80))
-
-    def test_drag_before_begin_is_noop(self):
-        self.mouse = self.Vec(500, 500)
-        self.dragger.drag()
-        self.assertEqual(self.win.move_calls, 0)
-        self.assertEqual(self.win.pos, self.Vec(100, 100))
-
-    def test_drag_after_end_is_noop(self):
-        self.mouse = self.Vec(120, 110)
-        self.dragger.begin()
-        self.dragger.end()
-        self.assertFalse(self.dragger.active)
-        calls_before = self.win.move_calls
-        self.mouse = self.Vec(999, 999)
-        self.dragger.drag()
-        self.assertEqual(self.win.move_calls, calls_before)
-
-
-class TestTitleBarModule(unittest.TestCase):
-    """gui_titlebar import contract (component tested via wx in CI)."""
-
-    def test_module_imports_and_exposes_titlebar(self):
-        # Importable even without wxPython; TitleBar is a class when wx is
-        # present (CI) and None otherwise (headless dev). WindowDragger is
-        # re-usable regardless.
-        import gui_titlebar
-        self.assertTrue(hasattr(gui_titlebar, "TitleBar"))
-        from window_drag import WindowDragger
-        self.assertIs(gui_titlebar.WindowDragger, WindowDragger)
-
-
 class TestStatusBarModule(unittest.TestCase):
     """Pure status-bar helpers + import contract (widget tested via wx in CI)."""
 
@@ -2682,14 +2551,11 @@ class TestStatusBarModule(unittest.TestCase):
         import gui_statusbar
         self.s = gui_statusbar
 
-    def test_theme_toggle_glyph_points_at_destination(self):
-        # Dark active -> sun ("switch to light"); light active -> moon.
-        self.assertEqual(self.s.theme_toggle_glyph("mocha"), "☀")
-        self.assertEqual(self.s.theme_toggle_glyph("latte"), "☾")
-
-    def test_theme_toggle_glyph_defaults_to_moon_for_non_mocha(self):
-        # Anything that isn't the dark theme reads as "currently light".
-        self.assertEqual(self.s.theme_toggle_glyph("anything-else"), "☾")
+    def test_status_line_text(self):
+        self.assertEqual(
+            self.s.status_line_text("26.12.5", "English", 150,
+                                    "Version {version} · {language} · Text size {scale}%"),
+            "Version 26.12.5 · English · Text size 150%")
 
     def test_module_imports_and_exposes_statusbar(self):
         # Importable without wxPython; StatusBar is a class in CI, None here.
@@ -6177,6 +6043,180 @@ class TestFlashSafetyGaps(unittest.TestCase):
                 self.assertEqual(sorted(re.findall(r"\{\w+\}", cats["en"][k])),
                                  sorted(re.findall(r"\{\w+\}", cat[k])), (code, k))
 
+
+
+# ---------------------------------------------------------------------------
+# Interface redesign (openspec/changes/interface-redesign)
+# ---------------------------------------------------------------------------
+
+class TestUiPreferencesPersistence(unittest.TestCase):
+    """Preferences live in the existing state file (firmware_manifest)."""
+
+    def setUp(self):
+        import firmware_manifest as fm_mod
+        self.fm = fm_mod
+        self.saved = (fm_mod.STATE_FILE, fm_mod.STATE_DIR)
+        self.tmp = tempfile.mkdtemp()
+        fm_mod.STATE_DIR = self.tmp
+        fm_mod.STATE_FILE = os.path.join(self.tmp, "state.json")
+
+    def tearDown(self):
+        import shutil
+        self.fm.STATE_FILE, self.fm.STATE_DIR = self.saved
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_defaults_then_roundtrip(self):
+        self.assertEqual(self.fm.get_ui_pref("text_scale"), 100)
+        self.assertEqual(self.fm.get_ui_pref("appearance"), "system")
+        self.assertEqual(self.fm.get_ui_pref("font_family"), "sans")
+        self.assertTrue(self.fm.get_ui_pref("details_shown"))
+        self.fm.set_ui_pref("text_scale", 175)
+        self.fm.set_ui_pref("appearance", "dark")
+        self.fm.set_ui_pref("font_family", "dyslexic")
+        self.fm.set_ui_pref("details_shown", False)
+        self.fm.set_language("de")
+        self.assertEqual(self.fm.get_ui_pref("text_scale"), 175)
+        self.assertEqual(self.fm.get_ui_pref("appearance"), "dark")
+        self.assertEqual(self.fm.get_ui_pref("font_family"), "dyslexic")
+        self.assertFalse(self.fm.get_ui_pref("details_shown"))
+        # One state file: other keys are untouched.
+        self.assertEqual(self.fm.get_language(), "de")
+        with open(self.fm.STATE_FILE) as fh:
+            self.assertIn("ui_prefs", json.load(fh))
+
+    def test_malformed_block_falls_back(self):
+        self.fm._save_state({"ui_prefs": "garbage"})
+        self.assertEqual(self.fm.get_ui_pref("text_scale"), 100)
+        self.fm.set_ui_pref("text_scale", 125)
+        self.assertEqual(self.fm.get_ui_pref("text_scale"), 125)
+
+    def test_preferences_result_normalises(self):
+        import gui_preferences as gp
+        r = gp.preferences_result(160, "comic", "mocha", "fr", 1)
+        self.assertEqual(r, {"text_scale": 150, "font_family": "sans",
+                             "appearance": "dark", "language": "fr",
+                             "auto_update": True})
+
+
+class TestTextScale(unittest.TestCase):
+    def test_scales_and_points(self):
+        import gui_workflow as gw
+        self.assertEqual(gw.TEXT_SCALES, (100, 125, 150, 175, 200))
+        self.assertEqual(gw.normalize_text_scale("x"), 100)
+        self.assertEqual(gw.normalize_text_scale(999), 200)
+        self.assertEqual(gw.normalize_text_scale(112), 100)
+        self.assertEqual(gw.text_points(100), gw.BASE_POINT_SIZE)
+        self.assertEqual(gw.text_points(200), 2 * gw.BASE_POINT_SIZE)
+        sizes = [gw.text_points(s) for s in gw.TEXT_SCALES]
+        self.assertEqual(sizes, sorted(set(sizes)))
+
+
+class TestStepStateMachine(unittest.TestCase):
+    def setUp(self):
+        import gui_workflow as gw
+        self.gw = gw
+        self.f = gw.compute_step_state
+
+    def test_progression(self):
+        s = self.f(False, False, False)
+        self.assertEqual((s.active, s.finished), (1, frozenset()))
+        s = self.f(True, False, False)          # radio, no file
+        self.assertEqual(s.active, 1)
+        s = self.f(False, True, True)           # file but no radio resolved
+        self.assertEqual(s.active, 1)
+        s = self.f(True, True, False)
+        self.assertEqual((s.active, s.finished), (2, frozenset({1})))
+        s = self.f(True, True, True)
+        self.assertEqual((s.active, s.finished), (3, frozenset({1, 2})))
+
+    def test_reopen_only_backwards(self):
+        self.assertEqual(self.f(True, True, True, reopen=1).active, 1)
+        self.assertEqual(self.f(True, True, True, reopen=2).active, 2)
+        self.assertEqual(self.f(True, True, False, reopen=2).active, 2)
+        self.assertEqual(self.f(True, False, False, reopen=2).active, 1)
+
+    def test_busy_and_terminal(self):
+        s = self.f(True, True, True, busy=True, busy_state="flashing")
+        self.assertEqual(s.active, 3)
+        s = self.f(True, False, False, busy=True, busy_state="downloading")
+        self.assertEqual(s.active, 1)
+        s = self.f(True, True, True, terminal_state="complete", reopen=1)
+        self.assertEqual(s.active, 3)
+
+    def test_hint_steps(self):
+        self.assertEqual(self.gw.hint_step("no_firmware"), 1)
+        self.assertEqual(self.gw.hint_step("downloading"), 1)
+        self.assertEqual(self.gw.hint_step("no_handset"), 2)
+        for state in ("ready_flash", "batch_ready", "flashing", "complete",
+                      "failed", "dryrun_complete", "diag_complete"):
+            self.assertEqual(self.gw.hint_step(state), 3, state)
+
+    def test_progress_text_parts(self):
+        p = self.gw.progress_text_parts
+        self.assertEqual(p(54.1, 85), (46, 85, 54))
+        self.assertEqual(p(100, 85), (85, 85, 100))
+        self.assertEqual(p(30, None), (None, None, 30))
+        self.assertEqual(p("bad", 10), (0, 10, 0))
+
+
+class TestMenuGating(unittest.TestCase):
+    def test_gates(self):
+        import gui_workflow as gw
+        g = gw.compute_menu_gates(False, False, False, False)
+        self.assertEqual((g.dry_run, g.diagnostics, g.read_version,
+                          g.enter_version, g.rollback, g.open_file),
+                         (False, False, False, False, False, True))
+        g = gw.compute_menu_gates(True, False, False, False)
+        self.assertTrue(g.dry_run)          # dry run needs only a file
+        self.assertFalse(g.diagnostics)
+        g = gw.compute_menu_gates(False, True, False, False)
+        self.assertTrue(g.diagnostics)      # diagnostics only a ticked port
+        self.assertFalse(g.read_version)
+        g = gw.compute_menu_gates(False, True, True, False)
+        self.assertTrue(g.read_version and g.enter_version and g.rollback)
+        g = gw.compute_menu_gates(True, True, True, True)
+        self.assertFalse(any((g.dry_run, g.diagnostics, g.read_version,
+                              g.enter_version, g.rollback, g.open_file)))
+
+
+class TestRoundedCardGeometry(unittest.TestCase):
+    def setUp(self):
+        import gui_cards
+        self.c = gui_cards
+
+    def test_outline_complete_and_inside(self):
+        for active in (False, True):
+            for scale in (1.0, 1.5, 2.0):
+                g = self.c.card_geometry(400, 200, scale, active)
+                bx, by, bw, bh = g["body"]
+                ox, oy, ow, oh = g["outline"]
+                half = g["pen"] / 2.0
+                # The stroke (outline rect +/- half pen) stays in the body on
+                # all four sides: the outline is complete, never clipped.
+                self.assertGreaterEqual(ox - half, bx)
+                self.assertGreaterEqual(oy - half, by)
+                self.assertLessEqual(ox + ow + half, bx + bw + 1e-9)
+                self.assertLessEqual(oy + oh + half, by + bh + 1e-9)
+                self.assertLessEqual(g["radius"] * 2, min(bw, bh))
+        self.assertEqual(self.c.card_geometry(400, 200, 1, True)["pen"], 2)
+        self.assertEqual(self.c.card_geometry(400, 200, 1, False)["pen"], 1)
+        self.assertEqual(self.c.card_geometry(400, 200, 2, False)["pen"], 2)
+
+    def test_tiny_sizes_do_not_go_negative(self):
+        g = self.c.card_geometry(5, 5, 1.0)
+        self.assertTrue(all(v >= 0 for v in g["body"]))
+        self.assertGreaterEqual(g["radius"], 0)
+
+    def test_shadow_cache_key(self):
+        k = self.c.shadow_cache_key
+        self.assertEqual(k(10, 20, "light", True, 1.0),
+                         k(10.0, 20.0, "light", 1, 1.0004))
+        self.assertNotEqual(k(10, 20, "light", True, 1.0),
+                            k(10, 20, "dark", True, 1.0))
+        self.assertNotEqual(k(10, 20, "light", True, 1.0),
+                            k(10, 21, "light", True, 1.0))
+        self.assertNotEqual(k(10, 20, "light", True, 1.0),
+                            k(10, 20, "light", False, 1.0))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

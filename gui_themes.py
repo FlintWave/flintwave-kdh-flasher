@@ -1,51 +1,108 @@
 """
-Theme palettes and GTK CSS theming for the KDH flasher GUI.
-Two themes:
-  - "mocha" (default) — dark
-  - "latte"           — light
+Theme and font application for the FlintWave Flash GUI.
+
+Two themes, "light" and "dark", built from the named tokens in
+``theme_tokens`` (see openspec/changes/interface-redesign). Native controls
+(buttons, check boxes, combo boxes, the port list) keep their native look and
+focus rings: on GTK the dark theme asks GTK for its own dark variant instead
+of restyling widgets with CSS. Only panels, text and the log get colours.
+
+Fonts follow the user's text size and font choice everywhere: the main window,
+the variant panel built later, and every dialog (``apply_theme_to_dialog``
+applies fonts too). A widget can carry ``_fw_font_role`` ("heading", "title",
+"bold", "mono", "small") and ``_fw_bg`` / ``_fw_fg`` token names; the walk
+honours them.
 """
 
+import os
 import sys
 import wx
 import wx.adv
 
-# GTK CSS theming for Linux — needed because native GTK widgets
-# (dropdown arrows, popup lists) ignore wxPython color setters
+from theme_tokens import THEMES, LIGHT, DARK, hex_to_rgb
+
+# Kept as names so older imports keep working; they are token dicts now.
+LIGHT_TOKENS = LIGHT
+DARK_TOKENS = DARK
+THEME_PALETTES = THEMES
+
 _gtk_available = False
 try:
     if sys.platform.startswith("linux"):
         import gi
         gi.require_version("Gtk", "3.0")
-        from gi.repository import Gtk, Gdk
+        from gi.repository import Gtk
         _gtk_available = True
 except (ImportError, ValueError):
     pass
 
-# Catppuccin Mocha (dark): (base, surface0, mantle, text, subtext1, green, link)
-MOCHA_PALETTE = (
-    (30, 30, 46),     # base
-    (49, 50, 68),     # surface0
-    (24, 24, 37),     # mantle (log bg)
-    (205, 214, 244),  # text
-    (186, 194, 222),  # subtext1
-    (166, 227, 161),  # green (log text)
-    (137, 180, 250),  # link
-)
 
-# Catppuccin Latte (light): same tuple shape, palette swapped for light mode.
-LATTE_PALETTE = (
-    (239, 241, 245),  # base
-    (204, 208, 218),  # surface0
-    (230, 233, 239),  # mantle (log bg)
-    (76, 79, 105),    # text
-    (92, 95, 119),    # subtext1
-    (64, 160, 43),    # green (log text)
-    (30, 102, 245),   # link
-)
+FONT_FAMILIES = ("sans", "serif", "dyslexic")
+DYSLEXIC_FACE = "OpenDyslexic"
+_private_font_state = {"tried": False, "ok": False}
 
-THEME_PALETTES = {
-    "mocha": MOCHA_PALETTE,
-    "latte": LATTE_PALETTE,
+
+def fonts_dir():
+    """Directory of the bundled fonts (source tree or PyInstaller bundle)."""
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, "assets", "fonts")
+
+
+def load_dyslexic_font():
+    """Register the bundled OpenDyslexic files privately (once).
+
+    Returns True when the face can be used. False when this wx build or
+    platform cannot load private fonts (the Preferences option is then
+    disabled with an explanation)."""
+    if _private_font_state["tried"]:
+        return _private_font_state["ok"]
+    _private_font_state["tried"] = True
+    ok = False
+    try:
+        can = getattr(wx.Font, "CanUsePrivateFont", None)
+        if can is not None and not can():
+            raise RuntimeError("private fonts unsupported")
+        for name in ("OpenDyslexic-Regular.otf", "OpenDyslexic-Bold.otf"):
+            path = os.path.join(fonts_dir(), name)
+            if os.path.exists(path) and wx.Font.AddPrivateFont(path):
+                ok = True
+    except Exception:
+        ok = False
+    _private_font_state["ok"] = ok
+    return ok
+
+
+def colour(tokens, key):
+    """wx.Colour for a token name."""
+    return wx.Colour(*hex_to_rgb(tokens[key]))
+
+
+def tokens_for(frame):
+    return getattr(frame, "current_theme_palette", None) or LIGHT
+
+
+def make_font(frame, delta=0, bold=False, mono=False):
+    """A wx.Font at the user's text size (+delta points) and font choice."""
+    size = max(6, int(getattr(frame, "font_size", 11)) + delta)
+    weight = wx.FONTWEIGHT_BOLD if bold else wx.FONTWEIGHT_NORMAL
+    if mono:
+        return wx.Font(size, wx.FONTFAMILY_TELETYPE, wx.FONTSTYLE_NORMAL,
+                       weight)
+    family = getattr(frame, "font_family", "sans")
+    if family == "dyslexic" and load_dyslexic_font():
+        return wx.Font(size, wx.FONTFAMILY_SWISS, wx.FONTSTYLE_NORMAL,
+                       weight, faceName=DYSLEXIC_FACE)
+    if family == "serif":
+        return wx.Font(size, wx.FONTFAMILY_ROMAN, wx.FONTSTYLE_NORMAL, weight)
+    return wx.Font(size, wx.FONTFAMILY_DEFAULT, wx.FONTSTYLE_NORMAL, weight)
+
+
+_ROLE_FONT = {
+    "heading": dict(delta=5, bold=True),
+    "title": dict(delta=2, bold=True),
+    "bold": dict(bold=True),
+    "mono": dict(mono=True),
+    "small": dict(delta=-1),
 }
 
 
@@ -60,249 +117,219 @@ def _walk(widget):
         yield from _walk(c)
 
 
-def _style_widget(widget, palette):
-    """Paint a single widget according to its type and the palette."""
-    base, surface0, mantle, text, subtext1, green, link = \
-        [wx.Colour(*c) for c in palette]
+def apply_fonts(root, frame):
+    """Set every widget under ``root`` to the user's size/family by role."""
+    cache = {}
+    for w in _walk(root):
+        if isinstance(w, wx.adv.HyperlinkCtrl) and not hasattr(w, "_fw_font_role"):
+            role = None
+        else:
+            role = getattr(w, "_fw_font_role", None)
+        if role is None and isinstance(w, wx.TextCtrl) and \
+                getattr(w, "_fw_mono", False):
+            role = "mono"
+        key = role or "body"
+        if key not in cache:
+            cache[key] = make_font(frame, **_ROLE_FONT.get(role, {}))
+        try:
+            w.SetFont(cache[key])
+        except Exception:
+            pass
+        invalidate = getattr(w, "InvalidateBestSize", None)
+        if invalidate:
+            try:
+                invalidate()
+            except Exception:
+                pass
 
+
+def _bg_role(widget):
+    w = widget
+    while w is not None:
+        role = getattr(w, "_fw_bg", None)
+        if role:
+            return role
+        if isinstance(w, (wx.Dialog, wx.Frame)):
+            return "card" if isinstance(w, wx.Dialog) else "ground"
+        w = w.GetParent()
+    return "ground"
+
+
+def _style_widget(widget, tokens):
+    """Colour one widget. Native controls keep their native look."""
+    if not isinstance(tokens, dict):
+        tokens = LIGHT
+    bg = colour(tokens, _bg_role(widget))
+    fg = colour(tokens, getattr(widget, "_fw_fg", None) or "ink")
+    if isinstance(widget, (wx.Button, wx.ComboBox, wx.Choice, wx.CheckBox,
+                           wx.RadioButton, wx.Gauge, wx.ToggleButton,
+                           wx.Notebook, wx.ScrollBar)):
+        # Native: GTK dark variant / OS theme draws these, focus ring intact.
+        return
     if isinstance(widget, wx.adv.HyperlinkCtrl):
+        link = colour(tokens, "accent")
         widget.SetNormalColour(link)
         widget.SetVisitedColour(link)
-        widget.SetHoverColour(green)
-        widget.SetOwnBackgroundColour(base)
-    elif isinstance(widget, wx.Button):
-        if sys.platform == "win32":
-            widget.SetWindowStyleFlag(
-                widget.GetWindowStyleFlag() | wx.BORDER_NONE)
-        widget.SetOwnBackgroundColour(surface0)
-        widget.SetOwnForegroundColour(text)
-    elif isinstance(widget, wx.ComboBox):
-        widget.SetOwnBackgroundColour(surface0)
-        widget.SetOwnForegroundColour(text)
-    elif isinstance(widget, wx.ListCtrl):
-        widget.SetOwnBackgroundColour(mantle)
-        widget.SetOwnForegroundColour(text)
-    elif isinstance(widget, wx.TextCtrl):
-        widget.SetOwnBackgroundColour(mantle)
-        widget.SetOwnForegroundColour(text)
-    elif isinstance(widget, wx.Gauge):
-        widget.SetOwnBackgroundColour(surface0)
-    elif isinstance(widget, wx.StaticText):
-        widget.SetOwnForegroundColour(text)
-        widget.SetOwnBackgroundColour(base)
-    elif isinstance(widget, wx.StaticBox):
-        widget.SetOwnForegroundColour(text)
-        widget.SetOwnBackgroundColour(base)
-    elif isinstance(widget, wx.Panel):
-        widget.SetOwnBackgroundColour(base)
-        widget.SetOwnForegroundColour(text)
-    elif isinstance(widget, wx.ListBox):
-        widget.SetOwnBackgroundColour(mantle)
-        widget.SetOwnForegroundColour(text)
-    elif isinstance(widget, wx.Notebook):
-        widget.SetOwnBackgroundColour(base)
-        widget.SetOwnForegroundColour(text)
-    else:
+        widget.SetHoverColour(link)
+        widget.SetOwnBackgroundColour(bg)
+        return
+    if isinstance(widget, wx.ListCtrl):
+        widget.SetOwnBackgroundColour(colour(tokens, "card"))
+        widget.SetOwnForegroundColour(colour(tokens, "ink"))
+        # Header row: its own readable pair (it used to inherit pale text on
+        # a white native header in the dark theme).
         try:
-            widget.SetOwnBackgroundColour(base)
-            widget.SetOwnForegroundColour(text)
+            attr = wx.ItemAttr(colour(tokens, "list_header_ink"),
+                               colour(tokens, "list_header_bg"),
+                               widget.GetFont().Bold())
+            widget.SetHeaderAttr(attr)
         except Exception:
             pass
-
-
-def apply_theme(frame, theme=None):
-    """Apply a named theme to the FlasherFrame and its panel tree.
-
-    `theme` may be "mocha" (default, dark) or "latte" (light).
-    Unknown names fall back to mocha so we never crash on a stale prefs file.
-    """
-    if theme not in THEME_PALETTES:
-        theme = "mocha"
-    palette = THEME_PALETTES[theme]
-    frame.current_theme = theme
-    frame.current_theme_palette = palette
-
-    base, surface0, mantle, text, subtext1, green, link = \
-        [wx.Colour(*c) for c in palette]
-
-    panel = frame.panel
-    panel.SetOwnBackgroundColour(base)
-    panel.SetOwnForegroundColour(text)
-
-    for w in _walk(panel):
-        _style_widget(w, palette)
-
-    if hasattr(frame, "log") and frame.log:
-        frame.log.SetOwnBackgroundColour(mantle)
-        frame.log.SetOwnForegroundColour(green)
-        frame.log.SetBackgroundColour(mantle)
-        frame.log.SetForegroundColour(green)
-        frame.log.Refresh()
-        # Force a repaint of the entire content range so the new fg color
-        # applies to text already in the buffer (TextCtrl caches per-range).
-        try:
-            attr = wx.TextAttr(green, mantle)
-            end = frame.log.GetLastPosition()
-            frame.log.SetStyle(0, end, attr)
-        except Exception:
-            pass
-
-    # Status bar and custom title bar both get a slightly darker background
-    # (mantle) so they visually separate from the main panel area.
-    for attr in ("status_bar_panel", "title_bar"):
-        bar = getattr(frame, attr, None)
-        if bar is not None:
-            bar.SetOwnBackgroundColour(mantle)
-            for w in _walk(bar):
-                try:
-                    w.SetOwnBackgroundColour(mantle)
-                    w.SetOwnForegroundColour(subtext1)
-                except Exception:
-                    pass
-
-    # Single thin divider between top columns and the bottom row.
-    line = getattr(frame, "_divider1", None)
-    if line is not None:
-        gray = wx.Colour(128, 128, 128)  # 50% gray
-        try:
-            line.SetBackgroundColour(gray)
-            line.SetForegroundColour(gray)
-        except Exception:
-            pass
-
-    # Instructions TextCtrl (hint_text == hint_title == hint_body) — match
-    # the surrounding panel's base bg so it doesn't look like an input field.
-    if hasattr(frame, "hint_text") and frame.hint_text:
-        frame.hint_text.SetOwnBackgroundColour(base)
-        frame.hint_text.SetOwnForegroundColour(text)
-        frame.hint_text.SetBackgroundColour(base)
-        frame.hint_text.SetForegroundColour(text)
-        try:
-            attr = wx.TextAttr(text, base)
-            end = frame.hint_text.GetLastPosition()
-            frame.hint_text.SetStyle(0, end, attr)
-        except Exception:
-            pass
-        frame.hint_text.Refresh()
-
-    if _gtk_available:
-        _apply_gtk_css(frame, palette)
-
-    panel.Refresh()
-    for w in _walk(panel):
-        try:
-            w.Refresh()
-        except Exception:
-            pass
-
-
-def apply_theme_to_dialog(frame, dlg):
-    """Recursively apply the parent frame's current theme to a dialog tree."""
-    palette = getattr(frame, "current_theme_palette", None) or MOCHA_PALETTE
-
-    base, surface0, mantle, text, subtext1, green, link = \
-        [wx.Colour(*c) for c in palette]
-
-    dlg.SetOwnBackgroundColour(base)
-    dlg.SetOwnForegroundColour(text)
-
-    for w in _walk(dlg):
-        _style_widget(w, palette)
-
-    dlg.Refresh()
-    for w in _walk(dlg):
-        try:
-            w.Refresh()
-        except Exception:
-            pass
-
-
-def _apply_gtk_css(frame, palette):
-    """Apply theme colors to GTK native widgets via CSS."""
-    base, surface0, mantle, text, subtext1, green, link = palette
-
-    def rgb(c):
-        return f"rgb({c[0]},{c[1]},{c[2]})"
-
-    css = f"""
-        window, frame, box {{
-            background-color: {rgb(base)};
-            color: {rgb(text)};
-        }}
-        combobox, combobox button, combobox arrow {{
-            background-color: {rgb(surface0)};
-            color: {rgb(text)};
-        }}
-        combobox window, combobox window * {{
-            background-color: {rgb(surface0)};
-            color: {rgb(text)};
-        }}
-        button {{
-            background-image: none;
-            background-color: {rgb(surface0)};
-            color: {rgb(text)};
-            border-color: {rgb(mantle)};
-            border-radius: 6px;
-            padding: 4px 10px;
-        }}
-        button:hover {{
-            background-color: {rgb(link)};
-            color: {rgb(base)};
-        }}
-        button:disabled, button:disabled:hover {{
-            background-color: {rgb(mantle)};
-            color: {rgb(subtext1)};
-            opacity: 0.45;
-        }}
-        combobox button, scrollbar button {{
-            border-radius: 4px;
-        }}
-        entry {{
-            border-radius: 6px;
-        }}
-        entry, textview, textview text {{
-            background-color: {rgb(mantle)};
-            color: {rgb(text)};
-        }}
-        scrollbar {{
-            background-color: {rgb(mantle)};
-            min-width: 12px;
-            min-height: 12px;
-        }}
-        scrollbar slider {{
-            background-color: {rgb(subtext1)};
-            min-width: 8px;
-            min-height: 24px;
-            border-radius: 6px;
-        }}
-        scrollbar slider:hover {{
-            background-color: {rgb(text)};
-        }}
-    """
-
+        return
+    if isinstance(widget, wx.TextCtrl):
+        if getattr(widget, "_fw_mono", False):
+            widget.SetOwnBackgroundColour(colour(tokens, "log_bg"))
+            widget.SetOwnForegroundColour(colour(tokens, "log_ink"))
+        elif widget.GetWindowStyleFlag() & wx.TE_READONLY:
+            widget.SetOwnBackgroundColour(bg)
+            widget.SetOwnForegroundColour(fg)
+        return
+    if isinstance(widget, wx.ListBox):
+        return
     try:
-        provider = Gtk.CssProvider()
-        provider.load_from_data(css.encode())
-
-        screen = Gdk.Screen.get_default()
-        if not hasattr(frame, '_gtk_css_provider'):
-            frame._gtk_css_provider = None
-        if frame._gtk_css_provider:
-            Gtk.StyleContext.remove_provider_for_screen(screen, frame._gtk_css_provider)
-        Gtk.StyleContext.add_provider_for_screen(
-            screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
-        frame._gtk_css_provider = provider
+        widget.SetOwnBackgroundColour(bg)
+        widget.SetOwnForegroundColour(fg)
     except Exception:
         pass
 
 
-def clear_gtk_css(frame):
-    """Remove custom GTK CSS to restore system theme."""
-    if _gtk_available and hasattr(frame, '_gtk_css_provider') and frame._gtk_css_provider:
+_gtk_theme_state = {"original": None}
+
+
+def _gtk_dark_variant(name):
+    """Name of an installed separate dark theme for ``name`` (e.g. Ubuntu's
+    "Yaru" -> "Yaru-dark"), or None. Adwaita needs none: it honours
+    gtk-application-prefer-dark-theme."""
+    if not name or name.lower().endswith("-dark"):
+        return None
+    for base in (os.path.expanduser("~/.themes"), os.path.expanduser(
+            "~/.local/share/themes"), "/usr/share/themes"):
+        candidate = name + "-dark"
+        if os.path.isdir(os.path.join(base, candidate, "gtk-3.0")):
+            return candidate
+    return None
+
+
+def set_gtk_dark(dark):
+    """Ask GTK for its dark (or light) widget variant. No CSS, so native
+    focus rings and control outlines are kept. Themes that ship the dark
+    look as a separate theme (Yaru-dark) are switched by name."""
+    if not _gtk_available:
+        return False
+    try:
+        settings = Gtk.Settings.get_default()
+        if settings is None:
+            return False
+        settings.set_property("gtk-application-prefer-dark-theme", bool(dark))
+        current = settings.get_property("gtk-theme-name")
+        if _gtk_theme_state["original"] is None:
+            _gtk_theme_state["original"] = current
+        original = _gtk_theme_state["original"]
+        variant = _gtk_dark_variant(original)
+        if dark and not variant and original and \
+                not original.lower().startswith("adwaita"):
+            # No dark build of this theme: GTK's built-in Adwaita has a dark
+            # variant on every GTK 3 install.
+            variant = "Adwaita"
+        target = variant if (dark and variant) else original
+        if target and target != current:
+            settings.set_property("gtk-theme-name", target)
+        return True
+    except Exception:
+        return False
+
+
+def _restyle_rich_text(ctrl, fg, bg):
+    """Re-colour text already in a TextCtrl (it caches per-range styles)."""
+    try:
+        ctrl.SetStyle(0, ctrl.GetLastPosition(), wx.TextAttr(fg, bg))
+    except Exception:
+        pass
+
+
+def apply_theme(frame, theme=None):
+    """Apply "light" or "dark" (legacy "latte"/"mocha" accepted) to the frame."""
+    theme = {"latte": "light", "mocha": "dark"}.get(theme, theme)
+    if theme not in THEMES:
+        theme = "light"
+    tokens = THEMES[theme]
+    frame.current_theme = theme
+    frame.current_theme_palette = tokens
+    set_gtk_dark(theme == "dark")
+
+    root = frame.panel
+    for w in _walk(root):
+        _style_widget(w, tokens)
+    for w in _walk(root):
+        if isinstance(w, wx.TextCtrl) and w.GetWindowStyleFlag() & wx.TE_READONLY:
+            _restyle_rich_text(w, w.GetForegroundColour(), w.GetBackgroundColour())
+        on_theme = getattr(w, "on_theme_changed", None)
+        if callable(on_theme):
+            on_theme(tokens)
+    root.Refresh()
+    for w in _walk(root):
         try:
-            screen = Gdk.Screen.get_default()
-            Gtk.StyleContext.remove_provider_for_screen(screen, frame._gtk_css_provider)
-            frame._gtk_css_provider = None
+            w.Refresh()
         except Exception:
             pass
+
+
+def prepare_dialog(frame, dlg):
+    """Give a new dialog the user's body font before its children exist.
+
+    Children inherit the parent's font when they are created, so their best
+    sizes are right from the start (on GTK a font set afterwards is only
+    measured after the next style pass, which left overlapping rows at large
+    text sizes). Call right after creating the wx.Dialog."""
+    try:
+        dlg.SetFont(make_font(frame))
+    except Exception:
+        pass
+
+
+def apply_theme_to_dialog(frame, dlg):
+    """Apply the frame's theme, text size and font choice to a dialog tree.
+
+    Every custom dialog calls this after building its widgets, so dialogs
+    follow the Preferences text size and font like the main window."""
+    tokens = tokens_for(frame)
+    try:
+        dlg.SetOwnBackgroundColour(colour(tokens, "card"))
+        dlg.SetOwnForegroundColour(colour(tokens, "ink"))
+    except Exception:
+        pass
+    for w in _walk(dlg):
+        if w is not dlg:
+            _style_widget(w, tokens)
+    if hasattr(frame, "font_size"):
+        apply_fonts(dlg, frame)
+    def refit():
+        # Grow to the new best size; never shrink below what the dialog
+        # asked for (explicit minimum sizes stay).
+        try:
+            for w in _walk(dlg):
+                w.InvalidateBestSize()
+            dlg.Layout()
+            best = dlg.GetBestSize()
+            cur = dlg.GetSize()
+            mn = dlg.GetMinSize()
+            width = max(best.width, cur.width if dlg.IsShown() else 0, mn.width)
+            height = max(best.height, cur.height if dlg.IsShown() else 0, mn.height)
+            dlg.SetSize(wx.Size(width, height))
+            dlg.Layout()
+        except Exception:
+            pass
+    refit()
+    # GTK measures new fonts on its next style pass: fit again once idle.
+    wx.CallAfter(refit)
+    dlg.Refresh()

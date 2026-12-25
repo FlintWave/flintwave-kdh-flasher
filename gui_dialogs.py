@@ -14,7 +14,7 @@ import urllib.parse
 import wx
 import wx.adv
 
-from gui_themes import apply_theme_to_dialog
+from gui_themes import apply_theme_to_dialog, prepare_dialog
 from i18n import t, is_rtl
 
 # Base URL and label for the community test-report GitHub issue. The
@@ -95,14 +95,56 @@ def _apply_direction(window):
         pass
 
 
+def add_dialog_buttons(dlg, sizer, primary=None, cancel_label=None,
+                       secondary=(), cancel_default=False):
+    """Shared button row for every custom dialog.
+
+    Order (mirrored automatically for right-to-left languages): Cancel and
+    any secondary buttons on the left, the primary action on the right.
+    ``primary`` is (id, label) or None; ``secondary`` is a list of
+    (id, label). With ``cancel_default`` (risky choices) Cancel is the
+    default button and has focus; otherwise the primary button is the default.
+    Returns the primary button (or Cancel when there is no primary).
+    Buttons with an id other than OK/Cancel end the dialog with that id.
+    """
+    row = wx.BoxSizer(wx.HORIZONTAL)
+    gap = dlg.FromDIP(8)
+    cancel = None
+    if cancel_label:
+        cancel = wx.Button(dlg, wx.ID_CANCEL, label=cancel_label)
+        row.Add(cancel, 0, wx.RIGHT, gap)
+    for button_id, label in secondary:
+        b = wx.Button(dlg, button_id, label=label)
+        if button_id not in (wx.ID_OK, wx.ID_CANCEL):
+            b.Bind(wx.EVT_BUTTON, lambda _e, i=button_id: dlg.EndModal(i))
+        row.Add(b, 0, wx.RIGHT, gap)
+    row.AddStretchSpacer(1)
+    main = None
+    if primary is not None:
+        button_id, label = primary
+        main = wx.Button(dlg, button_id, label=label)
+        main._fw_font_role = "bold"
+        if button_id not in (wx.ID_OK, wx.ID_CANCEL):
+            main.Bind(wx.EVT_BUTTON, lambda _e, i=button_id: dlg.EndModal(i))
+        row.Add(main, 0)
+    if cancel_default and cancel is not None:
+        cancel.SetDefault()
+        wx.CallAfter(lambda: cancel and cancel.SetFocus())
+    elif main is not None:
+        main.SetDefault()
+    pad = dlg.FromDIP(16)
+    sizer.Add(row, 0, wx.EXPAND | wx.ALL, pad)
+    return main or cancel
+
+
 def show_about_dialog(frame):
     """Show the About dialog with version, links, and license."""
     from version import VERSION
 
     dlg = wx.Dialog(frame, title=t("dialog.about.title"), size=(440, 560),
                     style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-    dlg.SetMinSize((440, 560))
-    dlg.SetMaxSize((440, 700))
+    dlg.SetMinSize(dlg.FromDIP(wx.Size(440, 520)))
+    prepare_dialog(frame, dlg)
     _apply_direction(dlg)
 
     notebook = wx.Notebook(dlg)
@@ -207,29 +249,12 @@ def show_about_dialog(frame):
     dlg_sizer.Add(close_btn, 0, wx.ALIGN_CENTER | wx.BOTTOM, 10)
     dlg.SetSizer(dlg_sizer)
 
-    # Apply current theme to dialog (recursive walk handles all widgets)
+    # Roles for the shared theme/font pass: the text size and font choice
+    # from Preferences apply here like everywhere else.
+    title._fw_font_role = "heading"
+    copy_text._fw_fg = "muted"
+    license_text._fw_mono = True
     apply_theme_to_dialog(frame, dlg)
-
-    # Subtle copyright color via the palette's subtext1
-    palette = getattr(frame, "current_theme_palette", None)
-    if palette:
-        copy_text.SetOwnForegroundColour(wx.Colour(*palette[4]))
-        license_text.SetOwnForegroundColour(wx.Colour(*palette[5]))  # green for that terminal feel
-
-    # Apply current font size
-    ui_font = wx.Font(frame.font_size, wx.FONTFAMILY_DEFAULT,
-                      wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
-    mono_font = wx.Font(frame.font_size, wx.FONTFAMILY_TELETYPE,
-                        wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
-    title.SetFont(wx.Font(frame.font_size + 4, wx.FONTFAMILY_DEFAULT,
-                          wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD))
-    ver.SetFont(ui_font)
-    desc.SetFont(ui_font)
-    copy_text.SetFont(ui_font)
-    license_text.SetFont(mono_font)
-    auto_cb.SetFont(ui_font)
-    check_btn.SetFont(ui_font)
-    update_status.SetFont(ui_font)
 
     dlg.Centre()
     dlg.ShowModal()
@@ -268,7 +293,7 @@ def show_test_report_dialog(frame, radio_name, firmware_path, success, error_msg
 
     dlg = wx.Dialog(frame, title=t("dialog.report.title"), size=(520, 500))
     dlg.SetMinSize((480, 400))
-    dlg.SetMaxSize((600, 600))
+    prepare_dialog(frame, dlg)
     _apply_direction(dlg)
     sizer = wx.BoxSizer(wx.VERTICAL)
 
@@ -326,10 +351,8 @@ def show_test_report_dialog(frame, radio_name, firmware_path, success, error_msg
     dlg.SetSizer(sizer)
 
     # Apply parent theme to all widgets in the dialog
+    hint._fw_fg = "muted"
     apply_theme_to_dialog(frame, dlg)
-    palette = getattr(frame, "current_theme_palette", None)
-    if palette:
-        hint.SetOwnForegroundColour(wx.Colour(*palette[4]))  # subtext1
 
     dlg.Centre()
     result = dlg.ShowModal()
@@ -357,6 +380,7 @@ def show_serial_permission_dialog(frame, result):
     dlg = wx.Dialog(frame, title=t("dialog.serialperm.title"),
                     style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
     dlg.SetMinSize((520, 360))
+    prepare_dialog(frame, dlg)
     _apply_direction(dlg)
     ui_font = wx.Font(11, wx.FONTFAMILY_DEFAULT,
                       wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
@@ -436,6 +460,7 @@ def _version_dialog_base(frame, title):
     dlg = wx.Dialog(frame, title=title,
                     style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
     dlg.SetMinSize((480, 260))
+    prepare_dialog(frame, dlg)
     _apply_direction(dlg)
     font = wx.Font(11, wx.FONTFAMILY_DEFAULT,
                    wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)

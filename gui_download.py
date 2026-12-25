@@ -238,10 +238,10 @@ class DownloadController:
             restart_btn.Show()
             restart_btn.SetMinSize(restart_btn.GetBestSize())
 
-            # Style the restart button to stand out
-            palette = frame.current_theme_palette
-            if palette:
-                restart_btn.SetOwnForegroundColour(wx.Colour(*palette[5]))
+            # Stand out by weight, not colour alone (no default-button
+            # role: Enter must never restart the app by accident).
+            restart_btn._fw_font_role = "bold"
+            restart_btn.SetFont(restart_btn.GetFont().Bold())
 
             frame.status_bar_panel.Layout()
         except Exception:

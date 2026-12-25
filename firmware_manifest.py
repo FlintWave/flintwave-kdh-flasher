@@ -456,3 +456,37 @@ def set_ui_sashes(main_ratio, bottom_ratio):
     state["ui_sashes"] = {"main": round(float(main_ratio), 4),
                           "bottom": round(float(bottom_ratio), 4)}
     _save_state(state)
+
+
+# Interface preferences (Preferences dialog, View menu). Stored under
+# "ui_prefs" in the same state file as everything above; values are
+# validated by the callers (gui_workflow.normalize_text_scale,
+# theme_tokens.normalize_appearance), so a corrupt file falls back safely.
+UI_PREF_DEFAULTS = {
+    "text_scale": 100,
+    "appearance": "system",
+    "font_family": "sans",
+    "details_shown": True,
+}
+
+
+def get_ui_pref(key, default=None):
+    """Return one persisted interface preference, or ``default`` (falling
+    back to UI_PREF_DEFAULTS) when absent or the stored block is malformed."""
+    if default is None:
+        default = UI_PREF_DEFAULTS.get(key)
+    prefs = _load_state().get("ui_prefs", {})
+    if not isinstance(prefs, dict) or key not in prefs:
+        return default
+    return prefs[key]
+
+
+def set_ui_pref(key, value):
+    """Persist one interface preference."""
+    state = _load_state()
+    prefs = state.get("ui_prefs")
+    if not isinstance(prefs, dict):
+        prefs = {}
+    prefs[key] = value
+    state["ui_prefs"] = prefs
+    _save_state(state)
