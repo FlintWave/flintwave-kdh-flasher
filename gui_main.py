@@ -8,7 +8,12 @@ Cross-platform: works on Linux, macOS, and Windows.
 import os
 import sys
 import threading
-import wx
+
+# Classic (always visible) GTK scrollbars: overlay scrollbars only appear on
+# pointer movement, which hides that the step column can scroll.
+os.environ.setdefault("GTK_OVERLAY_SCROLLING", "0")
+
+import wx  # noqa: E402
 import wx.adv
 import wx.lib.scrolledpanel
 
@@ -41,7 +46,7 @@ from gui_statusbar import StatusBar
 from gui_menus import MenuBar
 from gui_preferences import show_preferences_dialog
 from gui_columns import (
-    FirmwareColumn, HandsetColumn, FlashColumn, radio_display_name,
+    RadioStep, ConnectStep, FlashStep, DetailsCard, radio_display_name,
 )
 from gui_hints import HintPresenter, format_variant_prompt
 from gui_download import DownloadController
@@ -133,28 +138,6 @@ class FlasherFrame(wx.Frame):
         self.menu_bar = MenuBar(self, self._menu_handlers())
         self.SetMenuBar(self.menu_bar)
 
-        # ---- Main splitter: three-column workflow above, instructions/log
-        # below. Replaces the old fixed 2:1 sizer stack so the user can drag
-        # vertical space to whichever area needs it — the Instructions box was
-        # chronically crushed at the fixed ratio. Sash positions persist
-        # across runs (see _apply_sash_ratios / _on_sash_changed).
-        self._main_split = wx.SplitterWindow(
-            panel, style=wx.SP_LIVE_UPDATE | wx.SP_NOBORDER)
-        # Base floor; the real (asymmetric) limits are enforced in
-        # _clamp_main_sash — the three columns need more room than the
-        # instructions/log row before their children start overlapping.
-        self._main_split.SetMinimumPaneSize(120)
-        # Window resizes distribute ~60/40, keeping the BalenaEtcher feel.
-        self._main_split.SetSashGravity(0.6)
-        self._main_split.Bind(wx.EVT_SPLITTER_SASH_POS_CHANGING,
-                              self._on_main_sash_changing)
-        # Gravity-driven window resizes bypass the CHANGING event and can
-        # push the top pane under its minimum; re-clamp after each resize.
-        self._main_split.Bind(wx.EVT_SIZE, self._on_main_split_size)
-
-        top_panel = wx.Panel(self._main_split)
-        top_row = wx.BoxSizer(wx.HORIZONTAL)
-
         # Manifest state is owned by DownloadController (constructed above, so
         # it's resolvable before the first _update_radio_info) and exposed here
         # via the `manifest` property shim.
@@ -166,94 +149,42 @@ class FlasherFrame(wx.Frame):
         # (not yet answered). Selection never guesses — an unresolved group
         # keeps Download disabled.
         self._variant_choice = {}
+        self._reopen_step = None     # step the user reopened with "Change"
+        self._last_active_step = None
+        self._flash_total_blocks = None
 
-        col_firmware = FirmwareColumn(top_panel, self)
-        col_handset = HandsetColumn(top_panel, self)
-        col_flash = FlashColumn(top_panel, self)
+        # ---- Body: three numbered steps (scrolls at large text sizes) on
+        # the left, the Details card (log) on the right.
+        body = wx.BoxSizer(wx.HORIZONTAL)
+        self.steps_scroller = wx.ScrolledWindow(
+            panel, style=wx.VSCROLL | wx.TAB_TRAVERSAL, name="steps")
+        self.steps_scroller.SetScrollRate(0, self.FromDIP(16))
+        steps_sizer = wx.BoxSizer(wx.VERTICAL)
+        self.step_radio = RadioStep(self.steps_scroller, self)
+        self.step_connect = ConnectStep(self.steps_scroller, self)
+        self.step_flash = FlashStep(self.steps_scroller, self)
+        self.step_cards = {1: self.step_radio, 2: self.step_connect,
+                           3: self.step_flash}
+        for card in (self.step_radio, self.step_connect, self.step_flash):
+            steps_sizer.Add(card, 0, wx.EXPAND)
+        self.steps_scroller.SetSizer(steps_sizer)
+        self._rtl_targets.append(self.steps_scroller)
+        # Each step shows the hint text that belongs to it (gui_hints).
+        self.hint_targets = {1: self.step_radio.hint, 2: self.step_connect.hint,
+                             3: self.step_flash.hint}
+        # Back-compat names: the hint presenter and theme code used to
+        # write to one Instructions TextCtrl.
+        self.hint_text = self.hint_title = self.hint_body = self.step_flash.hint
 
-        top_row.Add(col_firmware, 1, wx.EXPAND | wx.ALL, 8)
-        top_row.Add(col_handset, 1, wx.EXPAND | wx.ALL, 8)
-        top_row.Add(col_flash, 1, wx.EXPAND | wx.ALL, 8)
-        top_panel.SetSizer(top_row)
-        self._top_panel = top_panel
-
-        # ---- Bottom half: instructions | log behind their own draggable
-        # sash (the main splitter's sash replaces the old decorative
-        # divider line).
-        self._bottom_split = wx.SplitterWindow(
-            self._main_split, style=wx.SP_LIVE_UPDATE | wx.SP_NOBORDER)
-        self._bottom_split.SetMinimumPaneSize(220)
-        self._bottom_split.SetSashGravity(0.5)
-        # The Log pane never grows wider than Instructions (reading the
-        # workflow guidance beats scrollback width); enforced on drags and
-        # re-clamped after resizes, mirroring the main sash.
-        self._bottom_split.Bind(wx.EVT_SPLITTER_SASH_POS_CHANGING,
-                                self._on_bottom_sash_changing)
-        self._bottom_split.Bind(wx.EVT_SIZE, self._on_bottom_split_size)
-
-        # Instructions panel (left half). Use a read-only wx.TextCtrl with
-        # rich-text styling for the body; native multi-line TextCtrl gives us
-        # word-wrap + a v-scrollbar for free, which the previous
-        # StaticText-in-ScrolledPanel approach couldn't reliably deliver.
-        self._instructions_outer = wx.Panel(self._bottom_split)
-        self._instructions_outer.SetMinSize(wx.Size(1, -1))
-        outer_sizer = wx.BoxSizer(wx.VERTICAL)
-        instructions_label = self._column_heading(self._instructions_outer,
-                                                  "column.instructions")
-        outer_sizer.Add(instructions_label, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.TOP, 0)
-
-        # hints_panel kept as a name for back-compat with apply_theme paths;
-        # it's now just a thin wrapper that owns the TextCtrl.
-        self.hints_panel = wx.Panel(self._instructions_outer)
-        self.hints_panel.SetMinSize(wx.Size(1, -1))
-        hp_sizer = wx.BoxSizer(wx.VERTICAL)
-        self.hint_text = wx.TextCtrl(
-            self.hints_panel,
-            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2 |
-            wx.TE_BESTWRAP | wx.BORDER_NONE)
-        # Provide compatibility shims so older code referring to hint_title /
-        # hint_body keeps working — they map to the same TextCtrl.
-        self.hint_title = self.hint_text
-        self.hint_body = self.hint_text
-        hp_sizer.Add(self.hint_text, 1, wx.EXPAND | wx.ALL, 10)
-        self.hints_panel.SetSizer(hp_sizer)
-
-        outer_sizer.Add(self.hints_panel, 1, wx.EXPAND)
-
-        # (The hardware-variant walkthrough used to render here, under the
-        # instructions text; it now lives in the Firmware column, directly
-        # under the radio picker — see FirmwareColumn, which exposes it as
-        # self._variant_panel.)
-        self._instructions_outer.SetSizer(outer_sizer)
-
-        # Log panel (right half) — heading + textarea
-        self.log_panel = wx.Panel(self._bottom_split)
-        self.log_panel.SetMinSize(wx.Size(200, -1))
-        log_sizer = wx.BoxSizer(wx.VERTICAL)
-        log_label = self._column_heading(self.log_panel, "column.log")
-        log_sizer.Add(log_label, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.TOP, 0)
-        # Drop wx.HSCROLL — without it, multi-line TextCtrl word-wraps long
-        # lines at the right edge instead of pushing them off-screen.
-        # wx.TE_DONTWRAP is what would force horizontal scrolling; we omit it.
-        self.log = wx.TextCtrl(self.log_panel,
-                               style=wx.TE_MULTILINE | wx.TE_READONLY |
-                               wx.TE_BESTWRAP)
-        self.log.SetFont(wx.Font(self.font_size, wx.FONTFAMILY_TELETYPE,
-                                 wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL))
-        log_sizer.Add(self.log, 1, wx.EXPAND | wx.ALL, 10)
-        self.log_panel.SetSizer(log_sizer)
-
-        self._bottom_split.SplitVertically(self._instructions_outer,
-                                           self.log_panel)
-        self._main_split.SplitHorizontally(top_panel, self._bottom_split)
-        root_sizer.Add(self._main_split, 1, wx.EXPAND)
-
-        # Apply saved (or default) sash ratios once the window has real
-        # geometry, and persist any drag the user makes.
-        wx.CallAfter(self._apply_sash_ratios)
-        for splitter in (self._main_split, self._bottom_split):
-            splitter.Bind(wx.EVT_SPLITTER_SASH_POS_CHANGED,
-                          self._on_sash_changed)
+        self.details_card = DetailsCard(panel, self)
+        pad = self.FromDIP(8)
+        body.Add(self.steps_scroller, 3, wx.EXPAND | wx.LEFT | wx.TOP, pad)
+        body.Add(self.details_card, 2, wx.EXPAND | wx.RIGHT | wx.TOP, pad)
+        self._body_sizer = body
+        root_sizer.Add(body, 1, wx.EXPAND | wx.BOTTOM, pad)
+        # Narrow windows (or large text): Details goes under the steps.
+        panel.Bind(wx.EVT_SIZE, self._on_body_size)
+        self._rtl_targets.append(panel)
 
         # ---- Status line: version, language, text size + update notice ----
         self.status_bar_panel = StatusBar(panel, self)
@@ -545,33 +476,6 @@ class FlasherFrame(wx.Frame):
     # Layout builders
     # ------------------------------------------------------------------
 
-    def _column_heading(self, parent, key):
-        """Return a styled heading StaticText for a borderless column.
-
-        Heading widgets are tracked in self._column_headings so _set_font_size
-        can give them a bigger/bolder font than the body text. The `key` is a
-        translation key (e.g. "column.firmware"); the heading is registered for
-        live retranslation.
-        """
-        h = wx.StaticText(parent, label=t(key))
-        self._tr_label(h, key)
-        h.SetFont(wx.Font(self.font_size + 3, wx.FONTFAMILY_DEFAULT,
-                          wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD))
-        if not hasattr(self, "_column_headings"):
-            self._column_headings = []
-        self._column_headings.append(h)
-        return h
-
-    # ------------------------------------------------------------------
-    # Wrap helpers
-    # ------------------------------------------------------------------
-
-    def _on_hints_size(self, event):
-        # No-op: wx.TextCtrl handles wrap natively now. Kept as an event
-        # binding placeholder in case something still calls it.
-        if event:
-            event.Skip()
-
     # ------------------------------------------------------------------
     # Handset list management (port discovery, probe, checkboxes)
     # ------------------------------------------------------------------
@@ -632,14 +536,13 @@ class FlasherFrame(wx.Frame):
         """Enable / disable buttons in each column based on workflow state.
 
         Workflow tiers:
-          1. Pick a radio (firmware-column dropdown) — Download button
-             stays disabled until a real radio is selected.
-          2. Get a firmware file (Download or Browse) — Handset column
-             stays locked until file_path exists.
-          3. Check a handset — Flash column stays locked until at least
-             one handset is checked.
-        When a column transitions locked → unlocked, the arrow leading to
-        it pulses briefly to cue the user.
+          1. Pick a radio (step 1 picker) — Download stays disabled
+             until a real radio is selected.
+          2. Get a firmware file (Download or Browse) — the port controls
+             in step 2 stay locked until file_path exists.
+          3. Tick a port — Flash stays locked until at least one is ticked.
+        Then the step cards and menu items are refreshed (_update_steps,
+        _apply_menu_state); state is shown in words, nothing animates.
         """
         # Don't fight an in-progress flash by toggling buttons mid-operation.
         if self._busy:
@@ -667,117 +570,16 @@ class FlasherFrame(wx.Frame):
                 w.Enable(gates.handset)
             except Exception:
                 pass
-        # Flash column gate
-        for w in (self.flash_btn, self.dryrun_btn, self.diag_btn,
-                  getattr(self, "read_version_btn", None)):
-            try:
-                w.Enable(gates.flash)
-            except Exception:
-                pass
+        # Flash gate (dry run, diagnostics and version read are Tools menu
+        # items, gated in _apply_menu_state).
+        self.flash_btn.Enable(gates.flash)
 
-        # The first probe runs when the port list unlocks (firmware gate flips
-        # on); until then the list stays passive so no serial device the user
-        # has not reached yet is touched.
-        if firmware and not getattr(self, "_handset_unlocked", False):
-            self._refresh_handset_ports(probe=True)
-        self._handset_unlocked = firmware
+        self._update_steps()
         self._apply_menu_state()
 
     # ------------------------------------------------------------------
     # Font controls (theme has a Mocha/Latte toggle in the status bar)
     # ------------------------------------------------------------------
-
-    # Asymmetric limits for the main (vertical) split: below ~300px the
-    # three workflow columns' children start overlapping (the variant
-    # walkthrough compresses its text first, but buttons/rows have fixed
-    # heights); the instructions/log row degrades gracefully down to ~140px
-    # since both sides are scrollable text.
-    _MAIN_TOP_MIN = 300
-    _MAIN_BOTTOM_MIN = 140
-
-    def _clamp_main_sash(self, position):
-        height = max(1, self._main_split.GetClientSize().height)
-        upper = max(self._MAIN_TOP_MIN, height - self._MAIN_BOTTOM_MIN)
-        return max(self._MAIN_TOP_MIN, min(int(position), upper))
-
-    def _on_main_sash_changing(self, event):
-        event.SetSashPosition(self._clamp_main_sash(event.GetSashPosition()))
-
-    def _on_main_split_size(self, event):
-        event.Skip()
-        if not self._main_split.IsSplit():
-            return
-
-        def _reclamp():
-            clamped = self._clamp_main_sash(
-                self._main_split.GetSashPosition())
-            if clamped != self._main_split.GetSashPosition():
-                self._main_split.SetSashPosition(clamped)
-
-        wx.CallAfter(_reclamp)
-
-    def _clamp_bottom_sash(self, position):
-        """Instructions keeps at least half the width (Log <= Instructions),
-        and Log keeps at least the splitter's 220px minimum."""
-        width = max(1, self._bottom_split.GetClientSize().width)
-        lower = max(width // 2, 220)
-        upper = max(lower, width - 220)
-        return max(lower, min(int(position), upper))
-
-    def _on_bottom_sash_changing(self, event):
-        event.SetSashPosition(self._clamp_bottom_sash(event.GetSashPosition()))
-
-    def _on_bottom_split_size(self, event):
-        event.Skip()
-        if not self._bottom_split.IsSplit():
-            return
-
-        def _reclamp():
-            clamped = self._clamp_bottom_sash(
-                self._bottom_split.GetSashPosition())
-            if clamped != self._bottom_split.GetSashPosition():
-                self._bottom_split.SetSashPosition(clamped)
-
-        wx.CallAfter(_reclamp)
-
-    def _apply_sash_ratios(self):
-        """Set both splitter sashes from persisted ratios (or defaults).
-
-        Ratios rather than pixels so the layout scales with the window; runs
-        via wx.CallAfter once the frame has real geometry. Clamped so a
-        corrupt state file can't produce a collapsed pane.
-        """
-        try:
-            saved = fm.get_ui_sashes()
-        except Exception:
-            saved = {}
-
-        def _ratio(key, default):
-            try:
-                value = float(saved.get(key, default))
-            except (TypeError, ValueError):
-                value = default
-            return min(0.85, max(0.15, value))
-
-        height = max(1, self._main_split.GetClientSize().height)
-        width = max(1, self._bottom_split.GetClientSize().width)
-        self._main_split.SetSashPosition(
-            self._clamp_main_sash(height * _ratio("main", 0.60)))
-        self._bottom_split.SetSashPosition(
-            self._clamp_bottom_sash(width * _ratio("bottom", 0.50)))
-
-    def _on_sash_changed(self, event):
-        """Persist sash ratios after a user drag (best-effort)."""
-        event.Skip()
-        try:
-            height = max(1, self._main_split.GetClientSize().height)
-            width = max(1, self._bottom_split.GetClientSize().width)
-            fm.set_ui_sashes(
-                self._main_split.GetSashPosition() / height,
-                self._bottom_split.GetSashPosition() / width)
-        except Exception:
-            # Losing a sash preference is not worth surfacing an error.
-            pass
 
     def _set_font_size(self, size):
         """Apply a body point size (and the font choice) to every widget.
@@ -788,7 +590,8 @@ class FlasherFrame(wx.Frame):
         self.font_size = size
         self.log._fw_mono = True
         apply_fonts(self.panel, self)
-        self.panel.Layout()
+        self._size_hint_boxes()
+        self._relayout_steps()
         self.panel.Refresh()
 
     # ------------------------------------------------------------------
@@ -893,16 +696,53 @@ class FlasherFrame(wx.Frame):
         self._apply_menu_state()
 
     def _layout_details(self, shown):
-        """Show or hide the log pane (stage 1: the bottom splitter's right)."""
-        split = getattr(self, "_bottom_split", None)
-        if split is None:
+        """Show or hide the Details card; the steps take the full width."""
+        card = getattr(self, "details_card", None)
+        if card is None:
             return
-        if shown and not split.IsSplit():
-            self.log_panel.Show()
-            split.SplitVertically(self._instructions_outer, self.log_panel)
-            wx.CallAfter(self._apply_sash_ratios)
-        elif not shown and split.IsSplit():
-            split.Unsplit(self.log_panel)
+        card.Show(shown)
+        pad = self.FromDIP(8)
+        item = self._body_sizer.GetItem(self.steps_scroller)
+        if item is not None:
+            item.SetFlag(wx.EXPAND | wx.LEFT | wx.TOP |
+                         (0 if shown else wx.RIGHT))
+            item.SetBorder(pad)
+        self.panel.Layout()
+        if not shown and self.FindFocus() is None:
+            self.steps_scroller.SetFocus()
+
+    def _on_body_size(self, event):
+        event.Skip()
+        width = self.panel.GetClientSize().width
+        needed = self.FromDIP(int(470 * self.text_scale / 100.0) + 330)
+        orient = wx.VERTICAL if width < needed else wx.HORIZONTAL
+        body = self._body_sizer
+        if body.GetOrientation() == orient:
+            return
+        body.SetOrientation(orient)
+        pad = self.FromDIP(8)
+        scroller = body.GetItem(self.steps_scroller)
+        details = body.GetItem(self.details_card)
+        if orient == wx.VERTICAL:
+            scroller.SetFlag(wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP)
+            details.SetFlag(wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP)
+            details.SetProportion(1)
+        else:
+            details.SetProportion(2)
+            scroller.SetFlag(wx.EXPAND | wx.LEFT | wx.TOP |
+                             (0 if self.details_card.IsShown() else wx.RIGHT))
+            details.SetFlag(wx.EXPAND | wx.RIGHT | wx.TOP)
+        scroller.SetBorder(pad)
+        details.SetBorder(pad)
+        wx.CallAfter(self.panel.Layout)
+
+    def copy_log(self):
+        """Details > Copy: put the whole log on the clipboard."""
+        if wx.TheClipboard.Open():
+            try:
+                wx.TheClipboard.SetData(wx.TextDataObject(self.log.GetValue()))
+            finally:
+                wx.TheClipboard.Close()
 
     def _fit_min_size(self):
         """Keep the minimum window size usable at the current text size."""
@@ -1094,8 +934,184 @@ class FlasherFrame(wx.Frame):
     def _set_hint(self, state):
         # Delegates to HintPresenter; kept as a same-named thin wrapper so
         # worker wx.CallAfter chains, retranslate_ui and HandsetController keep
-        # calling frame._set_hint unchanged.
+        # calling frame._set_hint unchanged. Busy transitions arrive here, so
+        # the step cards are refreshed too.
         self.hints.set_hint(state)
+        self._update_steps()
+
+    # ------------------------------------------------------------------
+    # The three steps (state machine in gui_workflow.compute_step_state)
+    # ------------------------------------------------------------------
+
+    def reopen_step(self, step):
+        """"Change" on a finished step (or "Continue" with None)."""
+        self._reopen_step = step
+        self._update_steps()
+        card = self.step_cards.get(step or self._last_active_step)
+        if card is not None:
+            # Keyboard focus moves to the first control of the opened step.
+            for child in card.body.GetChildren():
+                if child.IsShown() and child.IsEnabled() and child.AcceptsFocus():
+                    child.SetFocus()
+                    break
+
+    def _step_summary(self, step):
+        """One/two-line summary shown on a finished step."""
+        if step == 1:
+            radio = self._get_selected_radio()
+            name = radio_display_name(radio.get("name", ""),
+                                      radio.get("manufacturer", "")) if radio else ""
+            parts = [t("step.radio.summary").format(
+                radio=name, file=os.path.basename(self.file_path.GetValue()))]
+            installed = self._installed_text()
+            if installed:
+                parts.append(installed)
+            return "\n".join(parts)
+        if step == 2:
+            devices = [os.path.basename(d) or d
+                       for d in self._selected_handset_devices()]
+            return t("step.connect.summary").format(
+                count=len(devices), ports=", ".join(devices))
+        return ""
+
+    def _installed_text(self):
+        radio = self._get_selected_radio()
+        if not radio:
+            return ""
+        try:
+            installed = self.flash.known_installed(radio)
+        except Exception:
+            installed = None
+        if installed is None:
+            return t("step.radio.installed_unknown")
+        return t("step.radio.installed").format(
+            version=installed.version, source=self.flash.source_label(installed))
+
+    def _refresh_installed_line(self):
+        try:
+            self.step_radio.installed.set_text(self._installed_text())
+            self.step_radio.installed.Show(bool(self._get_selected_radio()))
+        except Exception:
+            pass
+
+    def _bootloader_steps(self):
+        """Step 2's numbered instructions for the selected radio."""
+        from gui_hints import format_bootloader_steps
+        return format_bootloader_steps(self._get_selected_radio())
+
+    def _update_steps(self):
+        """Expand/collapse the step cards for the current state; probe the
+        ports when step 2 opens (after the user can see its instructions)."""
+        cards = getattr(self, "step_cards", None)
+        if not cards or self._closing:
+            return
+        from gui_workflow import compute_step_state
+        state = compute_step_state(
+            radio_resolved=self._get_selected_radio() is not None,
+            firmware_ready=self._firmware_ready(),
+            handset_ready=self._handset_ready(),
+            busy=self._busy, busy_state=getattr(self, "_busy_state", None),
+            terminal_state=self._terminal_state, reopen=self._reopen_step)
+        if self._reopen_step is not None and state.active != self._reopen_step:
+            self._reopen_step = None
+        self.Freeze()
+        try:
+            for number, card in cards.items():
+                if number == state.active:
+                    mode = "active"
+                elif number in state.finished:
+                    mode = "done"
+                else:
+                    mode = "later"
+                card.set_mode(mode, self._step_summary(number) if mode == "done" else "")
+                if hasattr(card, "continue_btn"):
+                    card.continue_btn.Show(mode == "active" and number in state.finished
+                                           and not self._busy)
+            self.step_connect.instructions.set_text(self._bootloader_steps())
+            flashing = self._busy and getattr(self, "_busy_state", None) == "flashing"
+            self.step_flash.notice.Show(flashing)
+            # The active step's main action is the window's default button
+            # (Enter, and the native default-button look).
+            primary = {2: self.step_connect.refresh_btn,
+                       3: self.step_flash.flash_btn}.get(state.active)
+            if primary is not None and primary.IsEnabled():
+                primary.SetDefault()
+            self._refresh_installed_line()
+        finally:
+            self.Thaw()
+        self._relayout_steps()
+        opened = state.active != self._last_active_step
+        self._last_active_step = state.active
+        if opened and state.active == 2 and not self._busy:
+            # First touch of the serial ports happens only now: step 2 shows
+            # the bootloader instructions and says the radio must be in
+            # bootloader mode. "Check for radio" probes again.
+            self._refresh_handset_ports(probe=True)
+            self.steps_scroller.Scroll(0, 0)
+        if opened:
+            wx.CallAfter(self._scroll_to_active)
+
+    def _scroll_to_active(self):
+        """Bring the active step's top into view in the step column."""
+        try:
+            sc = self.steps_scroller
+            card = self.step_cards[self._last_active_step]
+            _x, unit = sc.GetScrollPixelsPerUnit()
+            if not unit:
+                return
+            top = sc.CalcUnscrolledPosition(card.GetPosition()).y
+            view_top = sc.GetViewStart()[1] * unit
+            view_h = sc.GetClientSize().height
+            if top < view_top or top + min(card.GetSize().height, view_h) > view_top + view_h:
+                sc.Scroll(-1, max(0, top // unit))
+        except Exception:
+            pass
+
+    def _relayout_steps(self):
+        try:
+            for card in self.step_cards.values():
+                card.rewrap()
+                card.Layout()
+            self.steps_scroller.Layout()
+            self.steps_scroller.FitInside()
+            self.panel.Layout()
+            self.step_connect.sync_columns()
+        except (AttributeError, RuntimeError):
+            pass
+
+    def _size_hint_boxes(self):
+        """Guidance boxes show about five lines at the current text size."""
+        for ctrl in getattr(self, "hint_targets", {}).values():
+            line = ctrl.GetCharHeight()
+            ctrl.SetMinSize(wx.Size(-1, int(line * 5.5)))
+
+    def _on_progress_value(self, value):
+        """Progress label: what is happening, block N of M, percent as text."""
+        from gui_workflow import progress_text_parts
+        state = getattr(self, "_busy_state", None) if self._busy else None
+        if state == "flashing" and self._flash_total_blocks is None:
+            try:
+                size = os.path.getsize(self.file_path.GetValue())
+                self._flash_total_blocks = max(1, -(-size // 1024))
+            except OSError:
+                self._flash_total_blocks = 0
+        if state != "flashing":
+            self._flash_total_blocks = None
+        block, total, pct = progress_text_parts(value, self._flash_total_blocks
+                                                if state == "flashing" else None)
+        if state == "flashing" and block is not None:
+            text = t("step.flash.progress_block").format(block=block, total=total)
+        elif state in ("downloading", "dryrun", "diagnostics"):
+            text = t("step.flash.progress_" + state)
+        elif pct >= 100:
+            text = t("step.flash.progress_done")
+        else:
+            text = t("step.flash.progress_idle")
+        flash = self.step_flash
+        flash.progress_label.SetLabel(text)
+        flash.progress_pct.SetLabel(t("step.flash.percent").format(pct=pct)
+                                    if (self._busy or pct) else "")
+        flash.body.Layout()
 
     def _compute_hint_state(self):
         # Delegates to HintPresenter (pure decision logic in gui_workflow).

@@ -22,7 +22,7 @@ serial ports, and live widgets all meet. It owns:
     DownloadController) routes log / progress / button-state writes through.
 
 ``FlashController`` collaborates with the owning frame for everything only the
-frame can provide: the ``flash_btn`` / ``dryrun_btn`` / ``diag_btn`` / ``log`` /
+frame can provide: the ``flash_btn`` (and optional ``dryrun_btn`` / ``diag_btn``) / ``log`` /
 ``progress`` / ``file_path`` widgets (built by gui_columns), the ``_busy`` /
 ``_busy_state`` / ``_terminal_state`` / ``_closing`` flags it shares with the
 download worker, the selection model (``_get_selected_radio`` / ``_driver_for`` /
@@ -120,9 +120,11 @@ class FlashController:
         frame = self.frame
         call = (lambda fn, *a: fn(*a)) if now else wx.CallAfter
         call(frame.flash_btn.Enable, enabled)
-        call(frame.dryrun_btn.Enable, enabled)
-        call(frame.diag_btn.Enable, enabled)
-        for name in ("read_version_btn", "rollback_btn"):
+        # Dry run, diagnostics and version read moved to the Tools menu in
+        # the interface redesign (gated by _apply_menu_state); the buttons
+        # are optional so older layouts and the tests' fake frames still work.
+        for name in ("dryrun_btn", "diag_btn", "read_version_btn",
+                     "rollback_btn"):
             widget = getattr(frame, name, None)
             if widget is not None:
                 call(widget.Enable, enabled)

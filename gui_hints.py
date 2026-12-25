@@ -56,6 +56,8 @@ from gui_workflow import (
     compute_hint_state as _compute_hint_state_pure,
     HINT_STATES,
     RADIO_INFO_STATES,
+    hint_step,
+    STEP_RADIO,
 )
 
 
@@ -118,6 +120,33 @@ def format_variant_prompt(group_id, group, include_name=True):
     return "\n".join(bits)
 
 
+def format_bootloader_steps(radio):
+    """Step 2's numbered instructions for putting ``radio`` into bootloader
+    mode, from radios.json ``bootloader_keys`` and ``notes`` (both through
+    the radio-string translations). Pure; empty text when no radio is
+    resolved yet."""
+    if not radio:
+        return t("step.connect.no_radio")
+    rid = radio.get("id", "")
+    keys = radio.get("bootloader_keys") or t("fallback.bootloader_keys")
+    lines = [
+        "1. " + t("step.connect.instr_cable"),
+        "2. " + t("step.connect.instr_keys").format(
+            keys=t_radio_field(rid, "bootloader_keys", keys)),
+        "3. " + t("step.connect.instr_check"),
+    ]
+    connector = radio.get("connector")
+    if connector:
+        lines.append("")
+        lines.append(t("info.connector").format(
+            connector=t_radio_field(rid, "connector", connector)))
+    notes = radio.get("notes")
+    if notes:
+        lines.append("")
+        lines.append(t_radio_field(rid, "notes", notes))
+    return "\n".join(lines)
+
+
 class HintPresenter:
     """Owns the Instructions hint TextCtrl and the per-radio info rendering."""
 
@@ -156,10 +185,19 @@ class HintPresenter:
         if copy is None:
             return
         title, body = copy
-        # In idle / pre-flash states, append the per-radio instructions so the
-        # user has bootloader keys / connector / notes visible while choosing
-        # firmware and prepping the radio.
-        if state in RADIO_INFO_STATES:
+        # The text goes to the step it belongs to (step 1 while choosing
+        # firmware, step 2 while connecting, step 3 for flashing and
+        # results); the other steps' guidance boxes are cleared. Step 1 also
+        # gets the per-radio info (tested, connector, latest firmware); step
+        # 2 shows the bootloader keys as its own numbered list.
+        step = hint_step(state)
+        targets = getattr(frame, "hint_targets", None) or {step: frame.hint_text}
+        target = targets.get(step, frame.hint_text)
+        for other in targets.values():
+            if other is not target:
+                other.Clear()
+                other.Hide()
+        if state in RADIO_INFO_STATES and step == STEP_RADIO:
             radio_info = self.radio_info()
             if radio_info:
                 body = f"{body}\n\n{t('info.selected_radio_header')}\n{radio_info}"
@@ -167,27 +205,32 @@ class HintPresenter:
         # line, then body. SetDefaultStyle + AppendText is more reliable than
         # SetStyle on GTK (where the underlying GtkTextView has its own
         # attribute system that wx.TextAttr doesn't always reach via SetStyle).
-        frame.hint_text.Freeze()
+        target.Show()
+        target.Freeze()
         try:
-            frame.hint_text.Clear()
-            bold = wx.Font(frame.font_size, wx.FONTFAMILY_DEFAULT,
-                           wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD)
-            normal = wx.Font(frame.font_size, wx.FONTFAMILY_DEFAULT,
-                             wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
+            target.Clear()
+            from gui_themes import make_font
+            bold = make_font(frame, bold=True)
+            normal = make_font(frame)
             bold_attr = wx.TextAttr()
             bold_attr.SetFont(bold)
             normal_attr = wx.TextAttr()
             normal_attr.SetFont(normal)
 
-            frame.hint_text.SetDefaultStyle(bold_attr)
-            frame.hint_text.AppendText(title + "\n\n")
-            frame.hint_text.SetDefaultStyle(normal_attr)
-            frame.hint_text.AppendText(body)
+            fg = target.GetForegroundColour()
+            bg = target.GetBackgroundColour()
+            for attr in (bold_attr, normal_attr):
+                attr.SetTextColour(fg)
+                attr.SetBackgroundColour(bg)
+            target.SetDefaultStyle(bold_attr)
+            target.AppendText(title + "\n\n")
+            target.SetDefaultStyle(normal_attr)
+            target.AppendText(body)
 
-            frame.hint_text.SetInsertionPoint(0)
-            frame.hint_text.ShowPosition(0)
+            target.SetInsertionPoint(0)
+            target.ShowPosition(0)
         finally:
-            frame.hint_text.Thaw()
+            target.Thaw()
 
     def compute_hint_state(self):
         # Pure decision logic lives in gui_workflow.compute_hint_state; this

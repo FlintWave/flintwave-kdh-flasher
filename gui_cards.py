@@ -160,9 +160,8 @@ if wx is not None:
             r, g, b = tokens.get("shadow", (30, 35, 60))
             geo = card_geometry(width, height, self._scale(), self._active)
             x, y, w, h = geo["body"]
-            img = wx.Image(width, height)
-            img.InitAlpha()
-            bmp = wx.Bitmap(img)
+            # Fully transparent to start (an Image's InitAlpha is opaque).
+            bmp = wx.Bitmap.FromRGBA(width, height, 0, 0, 0, 0)
             mdc = wx.MemoryDC(bmp)
             gc = wx.GraphicsContext.Create(mdc)
             if gc is not None:

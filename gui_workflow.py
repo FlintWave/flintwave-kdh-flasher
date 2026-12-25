@@ -177,7 +177,7 @@ def compute_step_state(radio_resolved, firmware_ready, handset_ready,
       after the first unfinished step.
     * While busy: a download keeps step 1 open; flashing, dry run, diagnostics
       and a version read show step 3. A terminal outcome (flash complete,
-      failed, ...) keeps step 3 open so the result stays in view.
+      failed, ...) is shown in step 3; "Change" still reopens an earlier step.
     """
     finished = set()
     if radio_resolved and firmware_ready:
@@ -189,8 +189,6 @@ def compute_step_state(radio_resolved, firmware_ready, handset_ready,
     if busy:
         if busy_state == "downloading":
             return StepState(STEP_RADIO, frozenset(finished - {STEP_RADIO}))
-        return StepState(STEP_FLASH, frozenset(finished))
-    if terminal_state in TERMINAL_STATES and first_open == STEP_FLASH:
         return StepState(STEP_FLASH, frozenset(finished))
     active = first_open
     if reopen in (STEP_RADIO, STEP_CONNECT) and reopen < first_open:

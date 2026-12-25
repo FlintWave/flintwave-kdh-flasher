@@ -2587,7 +2587,8 @@ class TestColumnsModule(unittest.TestCase):
 
     def test_module_imports_and_exposes_columns(self):
         # Importable without wxPython; the column classes are defined in CI.
-        for name in ("FirmwareColumn", "HandsetColumn", "FlashColumn"):
+        for name in ("RadioStep", "ConnectStep", "FlashStep", "DetailsCard",
+                     "FirmwareColumn", "HandsetColumn", "FlashColumn"):
             self.assertTrue(hasattr(self.c, name))
 
 
@@ -6140,8 +6141,10 @@ class TestStepStateMachine(unittest.TestCase):
         self.assertEqual(s.active, 3)
         s = self.f(True, False, False, busy=True, busy_state="downloading")
         self.assertEqual(s.active, 1)
-        s = self.f(True, True, True, terminal_state="complete", reopen=1)
+        s = self.f(True, True, True, terminal_state="complete")
         self.assertEqual(s.active, 3)
+        s = self.f(True, True, True, terminal_state="complete", reopen=1)
+        self.assertEqual(s.active, 1)
 
     def test_hint_steps(self):
         self.assertEqual(self.gw.hint_step("no_firmware"), 1)
@@ -6157,6 +6160,23 @@ class TestStepStateMachine(unittest.TestCase):
         self.assertEqual(p(100, 85), (85, 85, 100))
         self.assertEqual(p(30, None), (None, None, 30))
         self.assertEqual(p("bad", 10), (0, 10, 0))
+
+
+class TestBootloaderSteps(unittest.TestCase):
+    def test_numbered_list_from_radio(self):
+        import i18n
+        import gui_hints
+        i18n.load_bundled_en()
+        text = gui_hints.format_bootloader_steps(
+            {"id": "x-test", "bootloader_keys": "SK1 + SK2", "notes": "Keep pressure."})
+        lines = text.splitlines()
+        self.assertTrue(lines[0].startswith("1. "))
+        self.assertTrue(lines[1].startswith("2. ") and "SK1 + SK2" in lines[1])
+        self.assertTrue(lines[2].startswith("3. "))
+        self.assertIn("Keep pressure.", text)
+        self.assertNotIn("{", text)
+        self.assertEqual(gui_hints.format_bootloader_steps(None),
+                         i18n.t("step.connect.no_radio"))
 
 
 class TestMenuGating(unittest.TestCase):
