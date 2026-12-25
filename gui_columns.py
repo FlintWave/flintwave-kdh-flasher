@@ -121,6 +121,7 @@ if wx is not None:
             self.summary = WrapText(self, fg="muted")
             titles.Add(self.summary, 0, wx.TOP, self.FromDIP(2))
             self.description = WrapText(self, t(description_key), fg="muted")
+            frame._i18n_widgets.append((self.description, "text", description_key))
             titles.Add(self.description, 0, wx.TOP, self.FromDIP(2))
             header.Add(titles, 1, wx.ALIGN_CENTER_VERTICAL)
             self.change_btn = wx.Button(self, label=t("step.change"))
@@ -325,6 +326,8 @@ if wx is not None:
             sizer.Add(self.instructions, 0, wx.EXPAND | wx.BOTTOM, gap * 2)
             self.mode_notice = self.add_wrap(WrapText(
                 body, t("step.connect.bootloader_notice"), role="bold"))
+            frame._i18n_widgets.append(
+                (self.mode_notice, "text", "step.connect.bootloader_notice"))
             sizer.Add(self.mode_notice, 0, wx.EXPAND | wx.BOTTOM, gap * 2)
 
             row = wx.BoxSizer(wx.HORIZONTAL)

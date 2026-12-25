@@ -71,34 +71,34 @@ py -m pip install pyserial wxPython requests rarfile cryptography
 
 ## Flashing Firmware
 
-The window is laid out as three columns — **Firmware → Handset → Flash** — separated by `›` arrows. Each column unlocks once the previous step is complete; a soft green pulse on the arrow signals the next step is available. Below the columns: an **Instructions** panel (left) that updates with per-radio info, and a scrolling **Log** (right).
+The window shows three numbered steps on the left — **1 Radio and firmware**, **2 Connect the radio**, **3 Flash** — and a **Details** panel (the log) on the right. The step you are on is expanded and outlined; finished steps fold down to a one- or two-line summary with a **Change** button, and steps you have not reached yet show a short description. Each step shows the guidance that belongs to it. The menu bar has everything else: **File** (open a firmware file, Preferences, Quit), **View** (text size, appearance, language, show or hide Details), **Tools** (dry run, diagnostics, reading or entering the radio's version, installing an older version) and **Help** (usage guide, update check, About). Everything works from the keyboard: Alt plus the underlined letter opens a menu, Tab moves through the open step.
 
 ### Step 1: Select your radio
 
-Click the **Firmware** column dropdown (default: *— Select your radio —*) and pick your model. The Instructions panel updates with that radio's bootloader key combination, connector type, tested status, and latest firmware version. Picking a radio enables the **Download** button.
+In step 1, open the **Radio** list (default: *— Select your radio —*) and pick your model. The step shows whether the radio is tested with this tool and the latest firmware version, and the version on your radio if it is known. Picking a radio enables the **Download** button.
 
 If your radio isn't listed, select **"Other KDH Radio"** — it works with any radio that uses the KDH bootloader. You'll need to browse for a `.kdhx` firmware file manually.
 
-**Hardware variants.** Some models (e.g. the BTECH BF-F8HP Pro, the Radtel RT-490) ship as a single family entry that covers several non-interchangeable hardware versions — flashing the wrong firmware can brick the radio. Selecting the family shows an identification question and steps in the Instructions panel, with one option per variant plus **"I'm not sure."** The **Download** button stays disabled until you pick a specific variant. If you're unsure, the app stops and links you to the manufacturer's page to confirm your hardware version before you download — it never guesses for you.
+**Hardware variants.** Some models (e.g. the BTECH BF-F8HP Pro, the Radtel RT-490) ship as a single family entry that covers several non-interchangeable hardware versions — flashing the wrong firmware can brick the radio. Selecting the family shows an identification question and steps under the radio list, with one option per variant plus **"I'm not sure."** The **Download** button stays disabled until you pick a specific variant. If you're unsure, the app stops and links you to the manufacturer's page to confirm your hardware version before you download — it never guesses for you.
 
 ### Step 2: Get the firmware file
 
 **Option A — Automatic download:**
-Click **"Download v…"**. The tool downloads the firmware bundle from the manufacturer's website, extracts the `.kdhx` file, and fills in the path automatically. The app checks a remote manifest for the latest known firmware URLs, so this may work even if you haven't updated the app recently.
+Choose **"Download v…"**. The tool downloads the firmware bundle from the manufacturer's website, extracts the `.kdhx` file, and fills in the path automatically. The app checks a remote manifest for the latest known firmware URLs, so this may work even if you haven't updated the app recently.
 
 **Option B — Manual download:**
 Visit your radio manufacturer's website, download the firmware bundle (usually a `.zip` or `.rar`), extract it, and click **Browse…** to pick the `.kdhx` file. For `.rar` archives, the app extracts them automatically if `unrar` or `7z` is installed.
 
-Once a firmware file is loaded, the **Handset** column unlocks (the first arrow pulses green).
+Once a radio and a firmware file are chosen, step 1 folds down and step 2 opens.
 
-### Step 3: Pick your handset(s)
+### Step 3: Connect the radio
 
-Plug in your programming cable. The **Handset** column lists every USB serial port detected. The first time the column unlocks (after Steps 1 + 2), the app probes each port with a bootloader handshake — ports that answer are marked **Ready** and known cables (PC03 / FTDI / CH340 / Prolific / CP2102) are auto-checked. Before the column unlocks the list stays passive (no serial I/O), and hot-plugging a cable while still gated only updates the list view — no automatic probing.
+Step 2 lists, as numbered steps, how to put your radio into bootloader mode (the keys come from the radio's entry in `radios.json`, with its connector and notes), and says plainly that the radio must be in bootloader mode before you check. The app probes the ports when step 2 opens — never earlier — with a bootloader handshake: ports that answer are marked **Ready** and ticked, known cables (PC03) are ticked on detection. Before step 2 the port list stays passive (no serial I/O); hot-plugging a cable only updates the list.
 
-- **One handset checked** — the app does a single flash to that port.
-- **Multiple handsets checked** — the app flashes them sequentially in batch mode (great for OEM-style multi-radio runs). Each row's `Status` and `%` columns track per-port progress.
-- **Refresh / Probe** — re-scan ports and re-probe on demand. Plug/unplug events refresh the list automatically but don't re-probe; click this when you want fresh handshake results.
-- **All / None** — select all detected handsets at once.
+- **One port ticked** — a single flash to that port.
+- **Several ports ticked** — the app flashes them one after another in batch mode (great for OEM-style multi-radio runs). Each row's `Status` and `%` columns track per-port progress, in words.
+- **Check for radio** — re-scan the ports and probe them again.
+- **All / None** — tick or untick every detected port.
 
 **Cable tips:**
 - Turn the radio's volume to **maximum** before connecting.
@@ -106,11 +106,11 @@ Plug in your programming cable. The **Handset** column lists every USB serial po
 - You may need to **hold pressure on the connector during the entire flash** — the K1 2.5mm ring contact that carries return data is sensitive to movement.
 - If you get "no response" errors, try pressing harder or at a slight angle.
 
-Once at least one handset is checked, the **Flash** column unlocks (the second arrow pulses green).
+Once at least one port is ticked, step 2 folds down and step 3 opens.
 
 ### Step 4: Verify with a dry run (optional)
 
-Click **Dry Run** to validate the firmware file without touching the radio. This checks:
+Choose **Tools > Check the firmware file (dry run)** to validate the firmware file without touching the radio. This checks:
 - File size is within protocol limits
 - ARM vector table has valid stack pointer and reset handler
 - All data packets build correctly with valid CRCs
@@ -118,20 +118,20 @@ Click **Dry Run** to validate the firmware file without touching the radio. This
 
 ### Step 5: Test serial communication (optional)
 
-With the radio in bootloader mode (see below), click **Diagnostics** to test whether the tool can communicate with the (first checked) handset. If you see a response in the log, you're good to flash.
+With the radio in bootloader mode (see below), choose **Tools > Run connection diagnostics** to test whether the tool can communicate with the (first ticked) radio. If you see a response in the log, you're good to flash.
 
 ### Step 6: Flash
 
 1. Put each radio in **bootloader mode**:
    - Power off the radio completely
-   - Hold the bootloader keys (shown in the Instructions panel — e.g., SK1 + SK2 for BF-F8HP Pro)
+   - Hold the bootloader keys (listed in step 2 — e.g., SK1 + SK2 for BF-F8HP Pro)
    - While holding both keys, turn the power/volume knob to power on
    - The screen stays blank and the green Rx LED lights up
    - Do NOT release the keys until the LED is on
 
-2. Click **Flash Firmware**. Read and confirm the warning dialog — it shows your specific radio's instructions, and notes whether you're flashing a single handset or running a batch.
+2. Choose **Flash firmware…** in step 3. Read and confirm the warning dialog (No is the default) — it shows your specific radio's instructions, and notes whether you're flashing one radio or running a batch.
 
-3. Watch the progress bar complete and the per-handset rows update. **Do not disconnect any cable or power off any radio during flashing.** If a port fails mid-batch you'll be prompted to skip it or stop the run.
+3. Step 3 shows a **DO NOT INTERRUPT** notice and the progress as text ("Sending firmware: block 46 of 85", "54%") above the bar; the port rows update too. Closing the window is blocked while a radio is being written. **Do not disconnect any cable or power off any radio during flashing.** If a port fails mid-batch you'll be prompted to skip it or stop the run.
 
 4. When complete, power cycle each radio and verify the firmware version via **Menu > Radio Info**.
 
@@ -149,11 +149,11 @@ The app tracks firmware versions to help you avoid accidental same-version or do
 
 Version information is parsed from firmware filenames (e.g., `BTECH_V0.53_260116.kdhx` is version 0.53).
 
-**Where the installed version comes from** (best first): a version read from the radio, a version you typed, then the app's own record of its last flash. The KDH bootloader cannot report a version, so if nothing is known the app asks you to type the version shown on the radio (optional; Skip is fine). On the BF-F8HP Pro open Menu > Radio Info; for other radios check the menu or manual. A typed version is remembered per radio and replaced by the flashed version after a successful flash. To change it without flashing, select the radio and use the Read version button on a radio without a read method.
+**Where the installed version comes from** (best first): a version read from the radio, a version you typed, then the app's own record of its last flash. The KDH bootloader cannot report a version, so if nothing is known the app asks you to type the version shown on the radio (optional; Skip is fine). On the BF-F8HP Pro open Menu > Radio Info; for other radios check the menu or manual. A typed version is remembered per radio and replaced by the flashed version after a successful flash. To change it without flashing, select the radio and choose **Tools > Enter the version on my radio…**.
 
-**Read version (experimental).** For the RT-470 and A36plus the Flash column's "Read version (experimental)" button sends read-only queries to the radio while it is switched on normally (not in bootloader mode), then leaves programming mode. The method follows CHIRP's drivers and has not been confirmed on real hardware, so it may find nothing and results are labelled unconfirmed. If the radio shows a PROGRAM screen afterwards, power-cycle it. The app never reads the radio unless you press this button. On other radios, including the BF-F8HP Pro and UV-25 Pro, the button asks you to type the version instead.
+**Read version (experimental).** For the RT-470 and A36plus, **Tools > Read version from radio (experimental)** sends read-only queries to the radio while it is switched on normally (not in bootloader mode), then leaves programming mode. The method follows CHIRP's drivers and has not been confirmed on real hardware, so it may find nothing and results are labelled unconfirmed. If the radio shows a PROGRAM screen afterwards, power-cycle it. The app never reads the radio unless you choose this. On other radios, including the BF-F8HP Pro and UV-25 Pro, it asks you to type the version instead.
 
-**Installing an older version.** "Install older version..." (below the Download button) lists older releases from the manifest, each downloaded and checked against a pinned SHA-256, and lets you choose a file from disk. Flashing it always goes through the downgrade confirmation. Hardware-variant checks still apply.
+**Installing an older version.** "Install older version…" (in step 1, and in the Tools menu) lists older releases from the manifest, each downloaded and checked against a pinned SHA-256, and lets you choose a file from disk. Flashing it always goes through the downgrade confirmation. Hardware-variant checks still apply.
 
 ## Bootloader Mode Quick Reference
 
@@ -169,22 +169,22 @@ Version information is parsed from firmware filenames (e.g., `BTECH_V0.53_260116
 
 ## Language
 
-A language dropdown in the title bar lets you switch the UI between English, Simplified Chinese (中文), French (Français), German (Deutsch), Italian (Italiano), Spanish (Español), Arabic (العربية), and Russian (Русский). Arabic switches the entire layout to right-to-left automatically.
+**View > Language…** (or the Language list in **File > Preferences**) lets you switch the UI between English, Simplified Chinese (中文), French (Français), German (Deutsch), Italian (Italiano), Spanish (Español), Arabic (العربية), and Russian (Русский). Arabic switches the entire layout to right-to-left automatically.
 
-English ships bundled in the binary. The first time you pick another language the app downloads the catalog from this repo and caches it under `~/.flintwave-flash/translations/<code>.json`; subsequent launches load from the cache without a network call. Your last-used language is remembered between sessions. If the download fails (offline, etc.) the dropdown reverts and a brief notice is logged.
+English ships bundled in the binary. The first time you pick another language the app downloads the catalog from this repo and caches it under `~/.flintwave-flash/translations/<code>.json`; subsequent launches load from the cache without a network call. Your last-used language is remembered between sessions. If the download fails (offline, etc.) the language stays as it was and a brief notice is logged.
 
 The non-English catalogs are machine-translated starting points (`_meta.reviewed: false` in each file) and welcome community review PRs.
 
 ## Themes and Accessibility
 
-The app ships with two Catppuccin palettes:
+**File > Preferences…** (Ctrl+,) holds the display settings, all remembered between sessions:
 
-- **Mocha** — dark
-- **Latte** — light
+- **Text size** — 100, 125, 150, 175 or 200 %. It applies to the main window and every dialog. Also under **View > Text size** (Ctrl++ larger, Ctrl+- smaller, Ctrl+0 back to 100 %). At large sizes the step column scrolls, and in a narrow window the Details panel moves under the steps.
+- **Font** — the system sans-serif font, a serif font, or the bundled dyslexia-friendly **OpenDyslexic** (SIL Open Font License; the option is disabled with a note if your system cannot load it).
+- **Appearance** — follow the system (default), light or dark; also under **View > Appearance**. Both themes meet WCAG 2.2 AA contrast. Buttons, lists and other controls keep the system's own look and focus outline.
+- **Language** and **Check for updates automatically**.
 
-On launch the app reads `wx.SystemSettings.GetAppearance()` and starts in the theme that matches your OS color scheme. The bottom-left **☀ / ☾** icon in the status bar toggles between them at any time.
-
-The bottom-left **`Npt`** label cycles UI font size through 9 / 11 / 12 / 14 / 16 pt.
+State is always given in words (for example "done", "Ready", "No response"), never by colour alone, and nothing animates. The status line at the bottom shows the version, language and text size.
 
 ## Command Line Interface
 
@@ -212,11 +212,11 @@ python3 flash_firmware.py --diag /dev/ttyUSB0
 
 ## Auto-Updates
 
-The app asks GitHub for the latest release at most once a day, in the background. The request is a plain HTTPS GET with a generic User-Agent; nothing that identifies you or your machine is sent (not even GitHub credentials you may have in `~/.netrc`). To turn automatic checks off, or to check right away, open **About** in the status bar: untick **Update automatically** or press **Check for updates now**.
+The app asks GitHub for the latest release at most once a day, in the background. The request is a plain HTTPS GET with a generic User-Agent; nothing that identifies you or your machine is sent (not even GitHub credentials you may have in `~/.netrc`). To turn automatic checks off, or to check right away, untick **Check for updates automatically** in **File > Preferences** (or **Update automatically** in **Help > About**), or choose **Help > Check for updates now**.
 
 Only a release that is newer than the one you run (and not older than the newest one this computer has already seen) counts. Drafts and prereleases are ignored. Every release carries `update-manifest.json`, signed with the project's release key (`update-manifest.json.minisig`), which lists the size and SHA-256 of every file and the release's git commit. The app installs nothing unless the signature and these values match.
 
-- **AppImage and portable Windows .exe:** the new file is downloaded into a private temporary folder, checked, and placed next to the running one. If you have not started any work yet, the app restarts into the new version right away; otherwise a **Restart to Update** button appears in the status bar (it refuses while a flash is running). The previous version is kept next to the new one as `<name>.old` until the new one has started; if the new version does not start, the old one is put back, and that release is not installed automatically again (a newer one is). On Linux this works for the AppImage only (the file whose name starts with `FlintWave-Flash`).
+- **AppImage and portable Windows .exe:** the new file is downloaded into a private temporary folder, checked, and placed next to the running one. If you have not started any work yet, the app restarts into the new version right away; otherwise a **Restart to update** button appears in the status line (it refuses while a flash is running). The previous version is kept next to the new one as `<name>.old` until the new one has started; if the new version does not start, the old one is put back, and that release is not installed automatically again (a newer one is). On Linux this works for the AppImage only (the file whose name starts with `FlintWave-Flash`).
 - **Git checkout:** when the app restarts, the checkout is moved to the signed release's commit (not the newest commit on the branch), and only when it is on the default branch with no local changes. Otherwise you get the link and the checkout is left alone.
 - **Flatpak, .deb, .rpm, the Windows installer, macOS, and releases without a signed manifest** (all releases before signing was introduced): an **Update Available** link appears and opens the releases page.
 
@@ -227,7 +227,7 @@ To check a download by hand, compare it against `SHA256SUMS` from the same relea
 ### "No response from radio"
 
 - Make sure the radio is in bootloader mode (blank screen, green LED)
-- Check that the cable is plugged in and showing in the **Handset** column (click **Refresh / Probe** to re-scan)
+- Check that the cable is plugged in and listed in step 2 (choose **Check for radio** to look again)
 - Try unplugging and replugging the cable — the polling loop picks up changes within a couple of seconds
 - On Linux, ensure your user is in the `dialout` group (the app checks at startup and when a port appears, and shows a dialog with the exact commands)
 
@@ -248,8 +248,8 @@ To check a download by hand, compare it against `SHA256SUMS` from the same relea
 
 ### Themes don't apply to all widgets
 
-- On Linux, GTK CSS is used for native widget theming. Try toggling the ☀ / ☾ icon in the status bar to force a re-apply.
-- On Windows, some native widgets may not fully support custom colors.
+- Native controls (buttons, lists, check boxes) use the system theme. On Linux the dark appearance asks GTK for its dark variant (or Adwaita dark when your theme has none); pick the appearance again under **View > Appearance** to re-apply.
+- On Windows, native controls stay light in the dark appearance; the cards and text follow it.
 
 ### Windows: "Python not found" or "pip not found"
 

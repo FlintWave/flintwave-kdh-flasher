@@ -102,7 +102,8 @@ _ROLE_FONT = {
     "title": dict(delta=2, bold=True),
     "bold": dict(bold=True),
     "mono": dict(mono=True),
-    "small": dict(delta=-1),
+    # Secondary text keeps the body size: nothing goes below ~14 px.
+    "small": dict(),
 }
 
 

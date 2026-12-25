@@ -384,7 +384,7 @@ class FlashController:
                 t("dialog.confirm_single").format(
                     warning=warning, radio=radio_name,
                     port=port_label, keys=keys),
-                t("dialog.confirm_title"), wx.YES_NO | wx.ICON_WARNING)
+                t("dialog.confirm_title"), wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING)
         else:
             ports_label = ", ".join(frame._handset_ports[i]["device"] for i in selected)
             dlg = wx.MessageDialog(frame,
@@ -392,7 +392,7 @@ class FlashController:
                     warning=warning, count=len(selected),
                     ports=ports_label, radio=radio_name, keys=keys),
                 t("dialog.confirm_batch_title"),
-                wx.YES_NO | wx.ICON_WARNING)
+                wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING)
 
         if dlg.ShowModal() != wx.ID_YES:
             dlg.Destroy()
@@ -508,7 +508,7 @@ class FlashController:
             dlg = wx.MessageDialog(frame,
                 t("dialog.batch_failure_body").format(port=port, error=err),
                 t("dialog.batch_failure_title"),
-                wx.YES_NO | wx.ICON_WARNING)
+                wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING)
             choice["continue"] = (dlg.ShowModal() == wx.ID_YES)
             dlg.Destroy()
             ev.set()

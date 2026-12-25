@@ -449,7 +449,7 @@ class DownloadController:
         if not radio.get("tested"):
             dlg = wx.MessageDialog(frame,
                 t("dialog.untested_body").format(radio=radio['name']),
-                t("dialog.untested_title"), wx.YES_NO | wx.ICON_WARNING)
+                t("dialog.untested_title"), wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING)
             if dlg.ShowModal() != wx.ID_YES:
                 dlg.Destroy()
                 return

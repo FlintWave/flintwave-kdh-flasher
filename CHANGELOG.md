@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Interface
+
+- **New layout: three numbered steps.** Radio and firmware, Connect the radio and Flash are stacked as cards on the left; the current step is open with an outline, finished steps fold to a summary with a **Change** button, and the log is a **Details** panel on the right with **Copy** and **Hide** (View > Show details, remembered). In a narrow window or at large text sizes the steps scroll and Details moves underneath.
+- **System window frame and a menu bar.** The custom title bar, emulated maximize and manual edge resizing are gone; the OS draws the window. File, View, Tools and Help menus (with keyboard mnemonics and shortcuts such as Ctrl+O, Ctrl+,, Ctrl+Q, Ctrl++ and F1) hold everything the old status bar and column buttons had: dry run, diagnostics, reading or entering the radio's version, installing an older version, usage guide, update check and About. The status line shows the version, language and text size; the update link and **Restart to update** are real focusable controls.
+- **Preferences** (File > Preferences, Ctrl+,): text size 100–200 % that now reaches every window and dialog (the hardware-version panel and dialogs used to ignore it), a font choice including the bundled dyslexia-friendly OpenDyslexic (SIL Open Font License), appearance (follow the system, light, dark), language and automatic update checks. Stored with the app's other settings.
+- **Step 2 explains bootloader mode first.** It lists the radio's bootloader steps and says the radio must be in bootloader mode; the ports are probed when step 2 opens and again with **Check for radio**, never before.
+- **Progress in words.** Step 3 shows "Sending firmware: block N of M" and the percentage as text, and a bordered **DO NOT INTERRUPT** notice while a radio is written. The pulsing arrows are gone; nothing animates.
+- **New colours** for light and dark, all meeting WCAG 2.2 AA contrast (checked by a test). Native controls keep the system look and focus outline (no more GTK CSS); the dark port-list header is readable.
+- **Dialogs** share one layout: Cancel on the left, the main action on the right; risky choices (flash confirmation, downgrade, untested radio, continuing a failed batch) default to No/Cancel.
+- New and changed strings in all eight catalogs (machine-translated, unreviewed).
+
 ## v26.12.5 — 2026-12-24
 
 ### Updates

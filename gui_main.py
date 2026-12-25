@@ -159,6 +159,9 @@ class FlasherFrame(wx.Frame):
         self.steps_scroller = wx.ScrolledWindow(
             panel, style=wx.VSCROLL | wx.TAB_TRAVERSAL, name="steps")
         self.steps_scroller.SetScrollRate(0, self.FromDIP(16))
+        # A fixed small minimum stops wrapped step text (sized for a wider
+        # layout) from claiming the whole row and squeezing Details to 0.
+        self.steps_scroller.SetMinSize(self.FromDIP(wx.Size(300, 120)))
         steps_sizer = wx.BoxSizer(wx.VERTICAL)
         self.step_radio = RadioStep(self.steps_scroller, self)
         self.step_connect = ConnectStep(self.steps_scroller, self)
@@ -324,10 +327,9 @@ class FlasherFrame(wx.Frame):
         listbox.Bind(wx.EVT_LISTBOX_DCLICK, lambda e: dlg.EndModal(wx.ID_OK))
         sizer.Add(listbox, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 12)
 
-        sizer.AddSpacer(8)
-        btn_row = dlg.CreateButtonSizer(wx.OK | wx.CANCEL)
-        if btn_row is not None:
-            sizer.Add(btn_row, 0, wx.EXPAND | wx.ALL, 12)
+        from gui_dialogs import add_dialog_buttons
+        add_dialog_buttons(dlg, sizer, primary=(wx.ID_OK, t("button.ok")),
+                           cancel_label=t("button.cancel"), focus=listbox)
         dlg.SetSizer(sizer)
 
         # Re-use the existing dialog-theme helper so the modal matches the
@@ -413,6 +415,8 @@ class FlasherFrame(wx.Frame):
             try:
                 if kind == "label":
                     widget.SetLabel(t(key))
+                elif kind == "text":
+                    widget.set_text(t(key))
                 elif kind == "tooltip":
                     widget.SetToolTip(t(key))
             except Exception:
@@ -648,6 +652,7 @@ class FlasherFrame(wx.Frame):
         self.status_bar_panel.refresh_line()
         self._apply_menu_state()
         self._fit_min_size()
+        self._update_body_orientation()
 
     def _step_text_scale(self, direction):
         idx = TEXT_SCALES.index(self.text_scale)
@@ -713,6 +718,10 @@ class FlasherFrame(wx.Frame):
 
     def _on_body_size(self, event):
         event.Skip()
+        self._update_body_orientation()
+
+    def _update_body_orientation(self):
+        """Stack Details under the steps when the panel is too narrow."""
         width = self.panel.GetClientSize().width
         needed = self.FromDIP(int(470 * self.text_scale / 100.0) + 330)
         orient = wx.VERTICAL if width < needed else wx.HORIZONTAL

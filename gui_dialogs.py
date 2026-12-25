@@ -95,15 +95,29 @@ def _apply_direction(window):
         pass
 
 
+def wrap_width(frame, dlg, dip=440):
+    """Wrap width in pixels for dialog text: ``dip`` at 100 % text, growing
+    with the text size, capped at 80 % of the screen width."""
+    scale = getattr(frame, "text_scale", 100) / 100.0
+    px = dlg.FromDIP(int(dip * scale))
+    try:
+        screen = wx.Display(max(0, wx.Display.GetFromWindow(frame))).GetClientArea()
+        px = min(px, int(screen.width * 0.8))
+    except Exception:
+        pass
+    return px
+
+
 def add_dialog_buttons(dlg, sizer, primary=None, cancel_label=None,
-                       secondary=(), cancel_default=False):
+                       secondary=(), cancel_default=False, focus=None):
     """Shared button row for every custom dialog.
 
     Order (mirrored automatically for right-to-left languages): Cancel and
     any secondary buttons on the left, the primary action on the right.
     ``primary`` is (id, label) or None; ``secondary`` is a list of
-    (id, label). With ``cancel_default`` (risky choices) Cancel is the
-    default button and has focus; otherwise the primary button is the default.
+    (id, label) or an already-built button. With ``cancel_default`` (risky
+    choices) Cancel is the default button and has focus; otherwise the
+    primary button is the default. ``focus`` overrides the initial focus.
     Returns the primary button (or Cancel when there is no primary).
     Buttons with an id other than OK/Cancel end the dialog with that id.
     """
@@ -113,7 +127,11 @@ def add_dialog_buttons(dlg, sizer, primary=None, cancel_label=None,
     if cancel_label:
         cancel = wx.Button(dlg, wx.ID_CANCEL, label=cancel_label)
         row.Add(cancel, 0, wx.RIGHT, gap)
-    for button_id, label in secondary:
+    for entry in secondary:
+        if isinstance(entry, wx.Window):
+            row.Add(entry, 0, wx.RIGHT, gap)
+            continue
+        button_id, label = entry
         b = wx.Button(dlg, button_id, label=label)
         if button_id not in (wx.ID_OK, wx.ID_CANCEL):
             b.Bind(wx.EVT_BUTTON, lambda _e, i=button_id: dlg.EndModal(i))
@@ -129,9 +147,17 @@ def add_dialog_buttons(dlg, sizer, primary=None, cancel_label=None,
         row.Add(main, 0)
     if cancel_default and cancel is not None:
         cancel.SetDefault()
-        wx.CallAfter(lambda: cancel and cancel.SetFocus())
+        if focus is None:
+            focus = cancel
     elif main is not None:
         main.SetDefault()
+    if focus is not None:
+        def _focus(win=focus):
+            try:
+                win.SetFocus()
+            except RuntimeError:
+                pass  # dialog already closed
+        wx.CallAfter(_focus)
     pad = dlg.FromDIP(16)
     sizer.Add(row, 0, wx.EXPAND | wx.ALL, pad)
     return main or cancel
@@ -244,9 +270,8 @@ def show_about_dialog(frame):
 
     dlg_sizer = wx.BoxSizer(wx.VERTICAL)
     dlg_sizer.Add(notebook, 1, wx.EXPAND | wx.ALL, 5)
-    close_btn = wx.Button(dlg, wx.ID_CLOSE, t("button.close"))
-    close_btn.Bind(wx.EVT_BUTTON, lambda e: dlg.EndModal(wx.ID_CLOSE))
-    dlg_sizer.Add(close_btn, 0, wx.ALIGN_CENTER | wx.BOTTOM, 10)
+    add_dialog_buttons(dlg, dlg_sizer, primary=(wx.ID_CLOSE, t("button.close")))
+    dlg.SetEscapeId(wx.ID_CLOSE)
     dlg.SetSizer(dlg_sizer)
 
     # Roles for the shared theme/font pass: the text size and font choice
@@ -297,29 +322,23 @@ def show_test_report_dialog(frame, radio_name, firmware_path, success, error_msg
     _apply_direction(dlg)
     sizer = wx.BoxSizer(wx.VERTICAL)
 
-    ui_font = wx.Font(11, wx.FONTFAMILY_DEFAULT,
-                      wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
-    mono_font = wx.Font(10, wx.FONTFAMILY_TELETYPE,
-                        wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
-
     msg = t("dialog.report.success") if success else t("dialog.report.failure")
 
     msg_text = wx.StaticText(dlg, label=msg)
-    msg_text.SetFont(ui_font)
+    msg_text.Wrap(wrap_width(frame, dlg, 480))
     sizer.Add(msg_text, 0, wx.LEFT | wx.TOP | wx.RIGHT, 15)
 
     preview = wx.TextCtrl(dlg, value=report_body,
-                          style=wx.TE_MULTILINE)
-    preview.SetFont(mono_font)
+                          style=wx.TE_MULTILINE, name=msg)
+    preview._fw_mono = True
     preview.SetInsertionPointEnd()
     sizer.Add(preview, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 15)
 
     sizer.AddSpacer(10)
 
     hint = wx.StaticText(dlg, label=t("dialog.report.email_hint"))
-    hint.SetFont(wx.Font(9, wx.FONTFAMILY_DEFAULT,
-                          wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL))
-    sizer.Add(hint, 0, wx.ALIGN_CENTER)
+    hint.Wrap(wrap_width(frame, dlg, 480))
+    sizer.Add(hint, 0, wx.LEFT | wx.RIGHT, 15)
 
     sizer.AddSpacer(10)
 
@@ -327,26 +346,15 @@ def show_test_report_dialog(frame, radio_name, firmware_path, success, error_msg
     # Skip keeps prompting on future flashes, only this checkbox persists a
     # "skipped" record for this radio+firmware.
     dont_ask = wx.CheckBox(dlg, label=t("dialog.report.dont_ask_again"))
-    dont_ask.SetFont(ui_font)
-    sizer.Add(dont_ask, 0, wx.ALIGN_CENTER | wx.LEFT | wx.RIGHT, 15)
+    sizer.Add(dont_ask, 0, wx.LEFT | wx.RIGHT, 15)
 
-    sizer.AddSpacer(10)
-
-    btn_sizer = wx.BoxSizer(wx.HORIZONTAL)
-
-    submit_btn = wx.Button(dlg, label=t("button.submit"))
-    submit_btn.SetFont(ui_font)
+    # Skip on the left, Submit (opens the browser) on the right.
+    submit_btn = add_dialog_buttons(dlg, sizer, primary=(wx.ID_OK, t("button.submit")),
+                                    cancel_label=t("button.skip"))
     submit_btn.Bind(wx.EVT_BUTTON, lambda e: (
         wx.LaunchDefaultBrowser(build_report_url(subject, preview.GetValue())),
         dlg.EndModal(wx.ID_OK)
     ))
-    btn_sizer.Add(submit_btn, 0, wx.RIGHT, 8)
-
-    skip_btn = wx.Button(dlg, wx.ID_CANCEL, label=t("button.skip"))
-    skip_btn.SetFont(ui_font)
-    btn_sizer.Add(skip_btn, 0)
-
-    sizer.Add(btn_sizer, 0, wx.ALIGN_CENTER | wx.BOTTOM, 15)
 
     dlg.SetSizer(sizer)
 
@@ -382,11 +390,8 @@ def show_serial_permission_dialog(frame, result):
     dlg.SetMinSize((520, 360))
     prepare_dialog(frame, dlg)
     _apply_direction(dlg)
-    ui_font = wx.Font(11, wx.FONTFAMILY_DEFAULT,
-                      wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
-    mono_font = wx.Font(11, wx.FONTFAMILY_TELETYPE,
-                        wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
     sizer = wx.BoxSizer(wx.VERTICAL)
+    width = wrap_width(frame, dlg, 480)
 
     parts = [t("dialog.serialperm.body_relogin" if relogin
                else "dialog.serialperm.body").format(group=result.group)]
@@ -395,35 +400,32 @@ def show_serial_permission_dialog(frame, result):
     if result.flatpak and not relogin:
         parts.append(t("dialog.serialperm.flatpak_note"))
     body = wx.StaticText(dlg, label="\n\n".join(parts))
-    body.SetFont(ui_font)
-    body.Wrap(480)
+    body.Wrap(width)
     sizer.Add(body, 0, wx.EXPAND | wx.ALL, 15)
 
     cmd_ctrl = None
     copy_btn = None
     if not relogin:
         label = wx.StaticText(dlg, label=t("dialog.serialperm.commands_label"))
-        label.SetFont(ui_font)
+        label._fw_font_role = "bold"
         sizer.Add(label, 0, wx.LEFT | wx.RIGHT, 15)
         cmd_ctrl = wx.TextCtrl(dlg, value=result.commands_text(),
                                style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_DONTWRAP,
                                size=(-1, 70), name=t("dialog.serialperm.commands_label"))
-        cmd_ctrl.SetFont(mono_font)
+        cmd_ctrl._fw_mono = True
         sizer.Add(cmd_ctrl, 0, wx.EXPAND | wx.ALL, 15)
 
     relogin_note = wx.StaticText(dlg, label=t("log.dialout_relogin"))
-    relogin_note.SetFont(ui_font)
-    relogin_note.Wrap(480)
+    relogin_note.Wrap(width)
     sizer.Add(relogin_note, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 15)
 
     status = wx.StaticText(dlg, label="")
-    status.SetFont(ui_font)
     sizer.Add(status, 0, wx.LEFT | wx.RIGHT, 15)
 
-    btn_sizer = wx.BoxSizer(wx.HORIZONTAL)
+    extra = []
     if cmd_ctrl is not None:
         copy_btn = wx.Button(dlg, label=t("dialog.serialperm.copy"))
-        copy_btn.SetFont(ui_font)
+        extra.append(copy_btn)
 
         def on_copy(_e):
             if wx.TheClipboard.Open():
@@ -435,16 +437,12 @@ def show_serial_permission_dialog(frame, result):
                 dlg.Layout()
 
         copy_btn.Bind(wx.EVT_BUTTON, on_copy)
-        btn_sizer.Add(copy_btn, 0, wx.RIGHT, 8)
-    close_btn = wx.Button(dlg, wx.ID_OK, label=t("button.close"))
-    close_btn.SetFont(ui_font)
-    close_btn.SetDefault()
-    btn_sizer.Add(close_btn, 0)
-    sizer.Add(btn_sizer, 0, wx.ALIGN_CENTER | wx.ALL, 15)
+    # Copy commands on the left, Close (default) on the right.
+    add_dialog_buttons(dlg, sizer, primary=(wx.ID_OK, t("button.close")),
+                       secondary=extra, focus=copy_btn)
 
     dlg.SetSizerAndFit(sizer)
     apply_theme_to_dialog(frame, dlg)
-    (copy_btn or close_btn).SetFocus()
     dlg.Centre()
     dlg.ShowModal()
     dlg.Destroy()
@@ -459,12 +457,13 @@ def show_serial_permission_dialog(frame, result):
 def _version_dialog_base(frame, title):
     dlg = wx.Dialog(frame, title=title,
                     style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-    dlg.SetMinSize((480, 260))
+    dlg.SetMinSize(dlg.FromDIP(wx.Size(480, 260)))
     prepare_dialog(frame, dlg)
     _apply_direction(dlg)
-    font = wx.Font(11, wx.FONTFAMILY_DEFAULT,
-                   wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
-    return dlg, font
+    # The user's text size and font (Preferences), never smaller than the
+    # body text of the main window.
+    from gui_themes import make_font
+    return dlg, make_font(frame)
 
 
 def show_version_entry_dialog(frame, radio_name, hint, remembered=""):
@@ -475,7 +474,7 @@ def show_version_entry_dialog(frame, radio_name, hint, remembered=""):
     body = wx.StaticText(dlg, label=t("dialog.version_entry.body").format(
         radio=radio_name) + "\n\n" + hint)
     body.SetFont(font)
-    body.Wrap(440)
+    body.Wrap(wrap_width(frame, dlg))
     sizer.Add(body, 0, wx.EXPAND | wx.ALL, 15)
     label = wx.StaticText(dlg, label=t("dialog.version_entry.label"))
     label.SetFont(font)
@@ -484,17 +483,12 @@ def show_version_entry_dialog(frame, radio_name, hint, remembered=""):
                         name=t("dialog.version_entry.label"))
     field.SetFont(font)
     sizer.Add(field, 0, wx.EXPAND | wx.ALL, 15)
-    btns = wx.BoxSizer(wx.HORIZONTAL)
-    cont = wx.Button(dlg, wx.ID_OK, label=t("button.continue"))
-    skip = wx.Button(dlg, wx.ID_CANCEL, label=t("button.skip"))
-    for b in (cont, skip):
-        b.SetFont(font)
-        btns.Add(b, 0, wx.RIGHT, 8)
-    cont.SetDefault()  # Enter in the field keeps the typed value; Esc skips
-    sizer.Add(btns, 0, wx.ALIGN_CENTER | wx.ALL, 15)
+    # Skip on the left, Continue (default: Enter keeps the typed value) on
+    # the right; Esc skips.
+    add_dialog_buttons(dlg, sizer, primary=(wx.ID_OK, t("button.continue")),
+                       cancel_label=t("button.skip"), focus=field)
     dlg.SetSizerAndFit(sizer)
     apply_theme_to_dialog(frame, dlg)
-    field.SetFocus()
     dlg.Centre()
     result = None
     if dlg.ShowModal() == wx.ID_OK:
@@ -511,27 +505,22 @@ def show_version_decision_dialog(frame, title, body, confirm_label,
     sizer = wx.BoxSizer(wx.VERTICAL)
     text = wx.StaticText(dlg, label=body)
     text.SetFont(font)
-    text.Wrap(440)
+    text.Wrap(wrap_width(frame, dlg))
     sizer.Add(text, 0, wx.EXPAND | wx.ALL, 15)
     ack = None
     if ack_label:
         ack = wx.CheckBox(dlg, label=ack_label)
         ack.SetFont(font)
         sizer.Add(ack, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 15)
-    btns = wx.BoxSizer(wx.HORIZONTAL)
-    cancel = wx.Button(dlg, wx.ID_CANCEL, label=t("button.cancel"))
-    confirm = wx.Button(dlg, wx.ID_OK, label=confirm_label)
-    for b in (cancel, confirm):
-        b.SetFont(font)
-        btns.Add(b, 0, wx.RIGHT, 8)
-    cancel.SetDefault()
+    # Risky choice: Cancel (left) is the default button and has focus.
+    confirm = add_dialog_buttons(dlg, sizer, primary=(wx.ID_OK, confirm_label),
+                                 cancel_label=t("button.cancel"),
+                                 cancel_default=True)
     if ack is not None:
         confirm.Enable(False)
         ack.Bind(wx.EVT_CHECKBOX, lambda _e: confirm.Enable(ack.GetValue()))
-    sizer.Add(btns, 0, wx.ALIGN_CENTER | wx.ALL, 15)
     dlg.SetSizerAndFit(sizer)
     apply_theme_to_dialog(frame, dlg)
-    cancel.SetFocus()
     dlg.Centre()
     ok = dlg.ShowModal() == wx.ID_OK
     dlg.Destroy()
@@ -548,7 +537,7 @@ def show_rollback_chooser(frame, entries):
     sizer = wx.BoxSizer(wx.VERTICAL)
     intro = wx.StaticText(dlg, label=t("dialog.rollback_chooser.body"))
     intro.SetFont(font)
-    intro.Wrap(440)
+    intro.Wrap(wrap_width(frame, dlg))
     sizer.Add(intro, 0, wx.EXPAND | wx.ALL, 15)
     listbox = None
     if entries:
@@ -568,22 +557,18 @@ def show_rollback_chooser(frame, entries):
         none = wx.StaticText(dlg, label=t("dialog.rollback_chooser.none"))
         none.SetFont(font)
         sizer.Add(none, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 15)
-    btns = wx.BoxSizer(wx.HORIZONTAL)
-    cancel = wx.Button(dlg, wx.ID_CANCEL, label=t("button.cancel"))
+    # Cancel (default) and "file from disk" on the left, Download on the
+    # right; focus starts in the list (or on the disk button).
     disk = wx.Button(dlg, wx.ID_OPEN, label=t("dialog.rollback_chooser.disk"))
-    use = None
-    if listbox is not None:
-        use = wx.Button(dlg, wx.ID_OK, label=t("dialog.rollback_chooser.download"))
-    for b in (use, disk, cancel):
-        if b is not None:
-            b.SetFont(font)
-            btns.Add(b, 0, wx.RIGHT, 8)
-    cancel.SetDefault()
     disk.Bind(wx.EVT_BUTTON, lambda _e: dlg.EndModal(wx.ID_OPEN))
-    sizer.Add(btns, 0, wx.ALIGN_CENTER | wx.ALL, 15)
+    primary = None
+    if listbox is not None:
+        primary = (wx.ID_OK, t("dialog.rollback_chooser.download"))
+    add_dialog_buttons(dlg, sizer, primary=primary,
+                       cancel_label=t("button.cancel"), secondary=[disk],
+                       cancel_default=True, focus=listbox or disk)
     dlg.SetSizerAndFit(sizer)
     apply_theme_to_dialog(frame, dlg)
-    (listbox or disk).SetFocus()
     dlg.Centre()
     rc = dlg.ShowModal()
     chosen = listbox.GetSelection() if listbox is not None else -1

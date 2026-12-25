@@ -21,8 +21,8 @@
 - [x] 2.7 Screenshots checked (start, RT-470, BF-F8HP family, step 2 with port, step 3 flashing, dark, 200 %, Arabic, small window)
 
 ## Stage 3
-- [ ] 3.1 Shared dialog builder used by every custom dialog (button order, font, wrap, theme)
-- [ ] 3.2 Sentence-case labels
-- [ ] 3.3 Translations for every new or changed string in all eight catalogs (machine-translated, unreviewed); key-parity test
-- [ ] 3.4 README / USAGE text and CHANGELOG "Unreleased" entry
-- [ ] 3.5 `openspec validate interface-redesign --strict`
+- [x] 3.1 Shared dialog builder used by every custom dialog (button order, font, wrap, theme)
+- [x] 3.2 Sentence-case labels
+- [x] 3.3 Translations for every new or changed string in all eight catalogs (machine-translated, unreviewed); key-parity test
+- [x] 3.4 README / USAGE text and CHANGELOG "Unreleased" entry
+- [x] 3.5 `openspec validate interface-redesign --strict`

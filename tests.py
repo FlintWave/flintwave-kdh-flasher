@@ -6179,6 +6179,55 @@ class TestBootloaderSteps(unittest.TestCase):
                          i18n.t("step.connect.no_radio"))
 
 
+class TestInterfaceRedesignTranslations(unittest.TestCase):
+    """Every string added or changed by the interface redesign exists in all
+    eight catalogs with the same placeholders; menu labels keep one mnemonic."""
+
+    LANGS = ["en", "zh-CN", "fr", "de", "it", "es", "ar", "ru"]
+    PREFIXES = ("menu.", "prefs.", "step.", "details.")
+    EXTRA = ("statusbar.line", "button.ok", "button.flash_firmware",
+             "hint.no_firmware.body", "hint.no_handset.body",
+             "hint.ready_flash.body", "hint.complete.body", "hint.failed.body",
+             "info.variant_pointer", "dialog.error_no_handset_flash")
+
+    def _cat(self, code):
+        base = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(base, "translations", code + ".json"),
+                  encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_keys_placeholders_mnemonics(self):
+        import re
+        en = self._cat("en")
+        keys = [k for k in en if k.startswith(self.PREFIXES)] + list(self.EXTRA)
+        self.assertGreaterEqual(len(keys), 80)
+        for code in self.LANGS:
+            cat = self._cat(code)
+            for k in keys:
+                self.assertIn(k, cat, (code, k))
+                self.assertEqual(sorted(re.findall(r"\{\w+\}", en[k])),
+                                 sorted(re.findall(r"\{\w+\}", cat[k])), (code, k))
+                if k.startswith("menu."):
+                    self.assertEqual(cat[k].count("&"), 1, (code, k))
+                    self.assertFalse(cat[k].endswith("&"), (code, k))
+
+    def test_code_references_resolve_in_english(self):
+        import re
+        base = os.path.dirname(os.path.abspath(__file__))
+        en = self._cat("en")
+        used = set()
+        for name in ("gui_main.py", "gui_columns.py", "gui_menus.py",
+                     "gui_preferences.py", "gui_statusbar.py", "gui_hints.py"):
+            with open(os.path.join(base, name), encoding="utf-8") as fh:
+                used.update(re.findall(
+                    r'"((?:menu|prefs|step|details)\.[\w.]+)"', fh.read()))
+        self.assertTrue(used)
+        for k in used:
+            if k.endswith((".", "_")):
+                continue  # prefix completed at run time
+            self.assertIn(k, en, k)
+
+
 class TestMenuGating(unittest.TestCase):
     def test_gates(self):
         import gui_workflow as gw

@@ -6,8 +6,8 @@ A cross-platform tool for flashing `.kdhx` firmware to radios that use the KDH b
 
 Maintained by [FlintWave Radio Tools](https://github.com/FlintWave). Contact: flintwave@tuta.com
 
-![FlintWave Flash — Dark Theme](screenshots/screenshot-dark.png)
-![FlintWave Flash — Light Theme](screenshots/screenshot-light.png)
+![FlintWave Flash in the dark appearance: steps 1 and 2 done, step 3 sending firmware (block 46 of 85) under a DO NOT INTERRUPT notice, Details log on the right](screenshots/screenshot-dark.png)
+![FlintWave Flash in the light appearance: step 2, Connect the radio, with numbered bootloader steps, the Check for radio button and the port list](screenshots/screenshot-light.png)
 
 ## Status
 
@@ -113,7 +113,7 @@ Radio definitions live in `radios.json`. Firmware URLs are also tracked in `firm
 
 - **GUI and CLI** interfaces
 - **Multilingual UI** — English, 中文 (Simplified Chinese), Français, Deutsch, Italiano, Español, العربية (with RTL layout), Русский. English ships bundled in the binary; other languages download on demand from this repo and are cached locally
-- **Three-column workflow** — BalenaEtcher-style Firmware → Handset → Flash layout with workflow gating; each column unlocks as you complete the previous step
+- **Three numbered steps** — Radio and firmware → Connect the radio → Flash, stacked as cards; the current step is open, finished steps fold to a summary with a Change button, and the log sits in a Details panel you can hide
 - **Radio selector** with per-model bootloader instructions, connector type, tested status, and freeform notes from `radios.json`
 - **Firmware download** from manufacturer websites with version tracking
 - **Remote firmware manifest** — new firmware URLs published without app updates
@@ -122,15 +122,15 @@ Radio definitions live in `radios.json`. Firmware URLs are also tracked in `firm
 - **Batch flash** — check multiple handsets and flash them sequentially with per-port status and progress
 - **Dry run mode** — verify firmware files without touching the radio
 - **Serial diagnostics** — test cable and radio communication
-- **Catppuccin themes** — Mocha (dark) and Latte (light), with a one-click ☀ / ☾ toggle in the status bar; the initial theme follows the OS color scheme
-- **Adjustable font sizes** for accessibility (9 / 11 / 12 / 14 / 16 pt)
+- **Light and dark appearance** — follows the OS by default; both meet WCAG 2.2 AA contrast
+- **Accessibility** — native window and menu bar, everything reachable by keyboard, text size 100–200 % in every window and dialog, a choice of sans-serif, serif or the dyslexia-friendly OpenDyslexic font (File > Preferences)
 - **Verified automatic updates:** at most one check a day (off switch and Check Now in About). The AppImage, the portable Windows .exe and git checkouts install a newer release themselves, but only after its signed manifest (Ed25519, minisign format) and the file's size and SHA-256 check out; everything else gets an "Update Available" link to the releases page. Every release also carries `SHA256SUMS` and `update-manifest.json.minisig` for checking downloads by hand
 - **Test report submission** after flashing
 - Cross-platform: Linux, macOS, Windows
 
 ## Languages
 
-Pick a language via the 🌐 entry in the status bar. Available locales:
+Pick a language with **View > Language…** or in **File > Preferences**. Available locales:
 
 | Code  | Native name |
 |-------|------------|
