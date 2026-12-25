@@ -2023,6 +2023,48 @@ class TestEndToEndFlashKDH(unittest.TestCase):
         self.assertEqual(len(engine.received_chunks), 3)
         self.assertEqual(engine.reassembled_firmware(), self._padded(firmware))
 
+    def test_corrupted_chunk_reply_aborts_without_resend(self):
+        # Fix 7 (review): a bad-CRC reply to a data chunk means the radio most
+        # likely wrote it; whether a resend overwrites or appends is unknown,
+        # so the flash stops instead of resending that chunk.
+        import contextlib, io
+        firmware = self._firmware(4 * 1024)
+        engine = self.mb.KDHBootloader(corrupt_reply_once={2})
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(RuntimeError) as cm:
+                self._flash(engine, firmware)
+        self.assertIn("not written twice", str(cm.exception))
+        self.assertFalse(engine.finished)
+        self.assertEqual(engine.commands_seen().count(fw.CMD_UPDATE), 3)
+        self.assertNotIn(fw.CMD_UPDATE_END, engine.commands_seen())
+
+    def test_corrupted_handshake_reply_is_retried(self):
+        # Non-data commands are safe to resend: one corrupted handshake reply
+        # is retried and the flash completes with exact bytes.
+        import contextlib, io
+        firmware = self._firmware(3 * 1024)
+        engine = self.mb.KDHBootloader(corrupt_handshake_once=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self._flash(engine, firmware)
+        self.assertTrue(engine.finished)
+        self.assertEqual(engine.commands_seen().count(fw.CMD_HANDSHAKE), 2)
+        self.assertEqual(engine.reassembled_firmware(), self._padded(firmware))
+
+    def test_persistent_corruption_fails_cleanly(self):
+        import contextlib, io
+        saved = fw.time
+        fw.time = types.SimpleNamespace(sleep=lambda s: None, time=saved.time)
+        try:
+            engine = self.mb.KDHBootloader(corrupt_all_replies=True)
+            with contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(RuntimeError) as cm:
+                    self._flash(engine, self._firmware(2 * 1024))
+        finally:
+            fw.time = saved
+        self.assertIn("Corrupted reply", str(cm.exception))
+        self.assertEqual(len(engine.received_chunks), 0)
+        self.assertEqual(engine.commands_seen(), [fw.CMD_HANDSHAKE] * 5)
+
     def test_fatal_error_aborts(self):
         firmware = self._firmware(3 * 1024)
         engine = self.mb.KDHBootloader(chunk_fatal=(1, 0xE4))  # flash write error
@@ -2134,6 +2176,35 @@ class TestEndToEndFlashBTF(unittest.TestCase):
         engine = self.mb.BTFBootloader()
         with self.mb.patch_serial(self.flash_btf, engine=engine):
             self.assertTrue(self.flash_btf.probe_port("/dev/mock"))
+
+    def _silent_flash(self, silent_at):
+        # Fake clock: each time() call advances 10 ms so read timeouts expire
+        # without real waiting.
+        clock = {"t": 0.0}
+
+        def fake_time():
+            clock["t"] += 0.01
+            return clock["t"]
+        saved = self.flash_btf.time
+        self.flash_btf.time = types.SimpleNamespace(
+            time=fake_time, sleep=lambda s: None)
+        try:
+            engine = self.mb.BTFBootloader(silent_at=silent_at)
+            with self.assertRaises(TimeoutError) as cm:
+                self._flash(engine, self._btf(3))
+        finally:
+            self.flash_btf.time = saved
+        return engine, str(cm.exception)
+
+    def test_btf_silent_radio_reports_step(self):
+        # Fix 8: a missing reply used to crash with a TypeError formatting
+        # None as 0x{:02X}; now it is a TimeoutError naming the step.
+        b = self.flash_btf
+        _, msg = self._silent_flash((b.CMD_MODEL, None))
+        self.assertIn("No response from radio at step: model verification", msg)
+        engine, msg = self._silent_flash((b.CMD_DATA, 1))
+        self.assertIn("chunk 2/", msg)
+        self.assertFalse(engine.finished)
 
     def test_btf_end_nonack_is_tolerated(self):
         # The radio may reset mid-END and reply with a non-ACK status; the
@@ -2294,6 +2365,30 @@ class TestFlashControllerWrappers(unittest.TestCase):
             setattr(f, k, v)
         return f
 
+    def _job(self, ctrl, path, selected=()):
+        """Build the FlashJob on the "GUI thread", then make the live selection
+        unreadable: a worker that re-reads it after the job is built fails."""
+        frame = ctrl.frame
+        frame._handset_ports = [{"device": "/dev/mock", "cable": "PC03"}]
+        job = ctrl.make_job(path, selected)
+
+        def _no_reads(*a, **k):
+            raise AssertionError("worker re-read the GUI selection")
+        frame._get_selected_radio = _no_reads
+        frame._handset_ports = None
+        return job
+
+    def test_job_is_immutable_snapshot(self):
+        radio = {"id": "acme-x1", "name": "Acme X1"}
+        frame = self._frame(radio)
+        ctrl = self.gf.FlashController(frame)
+        job = self._job(ctrl, "/x.kdhx", (0,))
+        radio["id"] = "changed"            # later GUI-side mutation
+        self.assertEqual(job.radio["id"], "acme-x1")
+        self.assertEqual(job.ports, ((0, "/dev/mock", "PC03"),))
+        with self.assertRaises(AttributeError):
+            job.firmware_path = "/other"
+
     def _valid_kdh(self, nchunks=2):
         header = struct.pack("<II", 0x200078E0, 0x08001185)
         size = nchunks * 1024
@@ -2314,7 +2409,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         ctrl = self.gf.FlashController(frame)
         engine = self.mb.KDHBootloader()
         with self.mb.patch_serial(self.fw, engine=engine):
-            ctrl.flash_thread("/dev/mock", path, handset_idx=0)
+            ctrl.flash_thread(self._job(ctrl, path, (0,)))
         self.assertTrue(engine.finished)
         self.assertEqual(engine.reassembled_firmware(), firmware)
         self.assertEqual(frame._terminal_state, "complete")
@@ -2334,7 +2429,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         ctrl = self.gf.FlashController(frame)
         engine = self.mb.KDHBootloader(bad_handshake=True)
         with self.mb.patch_serial(self.fw, engine=engine):
-            ctrl.flash_thread("/dev/mock", path, handset_idx=0)
+            ctrl.flash_thread(self._job(ctrl, path, (0,)))
         self.assertFalse(engine.finished)
         self.assertEqual(frame._terminal_state, "failed")
         self.assertFalse(frame._busy)
@@ -2365,7 +2460,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         engine = self.mb.BTFBootloader()
         with contextlib.redirect_stdout(io.StringIO()):
             with self.mb.patch_serial(self.btf, engine=engine):
-                ctrl.flash_thread("/dev/mock", path, handset_idx=0)
+                ctrl.flash_thread(self._job(ctrl, path, (0,)))
         self.assertTrue(engine.finished)
         self.assertEqual(frame._terminal_state, "complete")
         self.assertFalse(frame._busy)
@@ -2377,7 +2472,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         frame = self._frame(radio, _busy_state="dryrun")
         path = self._write(self._valid_kdh(2), "fw.kdhx")
         ctrl = self.gf.FlashController(frame)
-        ctrl.dryrun_thread(path)
+        ctrl.dryrun_thread(self._job(ctrl, path))
         self.assertEqual(frame._terminal_state, "dryrun_complete")
         self.assertEqual(frame.progress.value, 100)
         self.assertFalse(frame._busy)
@@ -2387,7 +2482,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         frame = self._frame(radio, _busy_state="dryrun")
         path = self._write(b"\x00" * 100, "bad.kdhx")   # too small / bad vectors
         ctrl = self.gf.FlashController(frame)
-        ctrl.dryrun_thread(path)
+        ctrl.dryrun_thread(self._job(ctrl, path))
         self.assertEqual(frame._terminal_state, "failed")
         self.assertFalse(frame._busy)
 
@@ -2398,7 +2493,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         ctrl = self.gf.FlashController(frame)
         engine = self.mb.KDHBootloader()
         with self.mb.patch_serial(self.fw, engine=engine):
-            ctrl.diag_thread("/dev/mock")
+            ctrl.diag_thread(self._job(ctrl, "", (0,)))
         self.assertEqual(frame._terminal_state, "diag_complete")
         self.assertEqual(frame.progress.value, 100)
         self.assertFalse(frame._busy)
@@ -2409,7 +2504,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         ctrl = self.gf.FlashController(frame)
         engine = self.mb.BTFBootloader()
         with self.mb.patch_serial(self.btf, engine=engine):
-            ctrl.diag_thread("/dev/mock")
+            ctrl.diag_thread(self._job(ctrl, "", (0,)))
         # A BTF radio answers CMD_PROBE; the diag path dispatched through
         # _driver_for must send the BTF probe, not the KDH handshake.
         self.assertEqual(engine.commands_seen()[0], self.btf.CMD_PROBE)
@@ -2420,7 +2515,7 @@ class TestFlashControllerWrappers(unittest.TestCase):
         frame = self._frame(radio, _busy_state="diagnostics")
         ctrl = self.gf.FlashController(frame)
         with self.mb.patch_serial(self.fw, engine=self._SilentEngine()):
-            ctrl.diag_thread("/dev/mock")
+            ctrl.diag_thread(self._job(ctrl, "", (0,)))
         self.assertEqual(frame._terminal_state, "failed")
         self.assertFalse(frame._busy)
 
@@ -3208,6 +3303,7 @@ class TestDownloadController(unittest.TestCase):
     def test_download_thread_scales_progress_and_completes(self):
         frame = self._stub_frame()
         dc = self._controller(frame)
+        dc.manifest = {}   # fetched already: no network in this test
         radio = {"id": "acme-x1", "name": "Acme X1",
                  "firmware_url": "https://example.com/fw.zip"}
 
@@ -3235,9 +3331,37 @@ class TestDownloadController(unittest.TestCase):
         self.assertFalse(frame._busy)
         self.assertEqual(frame.set_buttons_calls[-1], True)
 
+    def test_download_before_manifest_fetch_still_uses_hash_pin(self):
+        # Review: Download clicked before the startup manifest fetch finished
+        # must not skip the SHA-256 pin; the worker fetches the manifest.
+        frame = self._stub_frame()
+        dc = self._controller(frame)
+        self.assertIsNone(dc.manifest)
+        radio = {"id": "acme-x1", "name": "Acme X1",
+                 "firmware_url": "https://example.com/fw.zip"}
+        seen = {}
+
+        def fake_extract(radio_id, progress_callback=None, url_override=None,
+                         expected_sha256=None):
+            seen["sha"] = expected_sha256
+            return ("/tmp/acme.kdhx", None)
+
+        saved = self.gd.dl, self.gd.wx, self.gd.fm.fetch_manifest
+        try:
+            self.gd.dl = types.SimpleNamespace(download_and_extract=fake_extract)
+            self.gd.wx = self._FakeCallAfterWx
+            self.gd.fm.fetch_manifest = lambda force=False: {"acme-x1": {
+                "firmware_url": "https://example.com/fw.zip",
+                "firmware_sha256": "ab" * 32}}
+            dc.download_thread(radio, url="https://example.com/fw.zip")
+        finally:
+            self.gd.dl, self.gd.wx, self.gd.fm.fetch_manifest = saved
+        self.assertEqual(seen["sha"], "ab" * 32)
+
     def test_download_thread_marks_failure(self):
         frame = self._stub_frame()
         dc = self._controller(frame)
+        dc.manifest = {}
         radio = {"id": "acme-x1", "name": "Acme X1",
                  "firmware_url": "https://example.com/fw.zip",
                  "firmware_page": "https://example.com/page"}
@@ -3964,6 +4088,533 @@ class TestVersionDetectionTranslations(unittest.TestCase):
             for r in json.load(f)["radios"]:
                 if r.get("version_screen_hint"):
                     self.assertIn("version.hint." + r["version_screen_hint"], en)
+
+
+class TestFirmwareFileMatch(unittest.TestCase):
+    """Fix 1: a file meant for another radio/variant is caught before flashing."""
+
+    def setUp(self):
+        import gui_workflow as gw
+        import firmware_download as dl
+        self.gw = gw
+        self.dl = dl
+
+    def test_nrf_file_on_nrfb_radio_blocked(self):
+        radio = self.dl.get_radio_by_id("bf-f8hp-pro-nrfb")
+        self.assertEqual(self.gw.check_firmware_file(
+            "/tmp/NRF_ONLY_V0.52.kdhx", radio), self.gw.FILE_WRONG_PATTERN)
+
+    def test_btf_file_on_kdh_radio_blocked(self):
+        radio = self.dl.get_radio_by_id("rt-470")
+        self.assertEqual(self.gw.check_firmware_file(
+            "/tmp/RT950_V2.0.BTF", radio), self.gw.FILE_WRONG_EXTENSION)
+
+    def test_kdhx_file_on_btf_radio_blocked(self):
+        radio = self.dl.get_radio_by_id("rt-950-pro")
+        self.assertEqual(self.gw.check_firmware_file(
+            "/tmp/x.kdhx", radio), self.gw.FILE_WRONG_EXTENSION)
+
+    def test_matching_files_ok(self):
+        self.assertIsNone(self.gw.check_firmware_file(
+            "/tmp/NRFB_ONLY_V0.52.kdhx",
+            self.dl.get_radio_by_id("bf-f8hp-pro-nrfb")))
+        self.assertIsNone(self.gw.check_firmware_file(
+            "/tmp/RT950_V2.0.btf", self.dl.get_radio_by_id("rt-950-pro")))
+
+    def test_generic_radio_accepts_any_kdhx(self):
+        self.assertIsNone(self.gw.check_firmware_file(
+            "/home/u/my_build.kdhx", self.dl.get_radio_by_id("generic")))
+
+    def test_radio_change_clears_file(self):
+        try:
+            import gui_download
+            import i18n
+        except ImportError:
+            self.skipTest("gui_download not importable")
+        i18n.load_bundled_en()
+        state = {"radio": {"id": "bf-f8hp-pro"}}
+        f = types.SimpleNamespace()
+        f.value = ""
+        f.file_path = types.SimpleNamespace(
+            GetValue=lambda: f.value, SetValue=lambda v: setattr(f, "value", v))
+        f.logs = []
+        f.log_msg = f.logs.append
+        f._get_selected_radio = lambda: state["radio"]
+        ctrl = gui_download.DownloadController(f)
+        ctrl._set_file_for_radio("/d/NRF_ONLY_V0.52.kdhx", "bf-f8hp-pro")
+        ctrl.sync_file_to_radio()           # same radio: kept
+        self.assertEqual(f.value, "/d/NRF_ONLY_V0.52.kdhx")
+        state["radio"] = {"id": "bf-f8hp-pro-nrfb"}
+        ctrl.sync_file_to_radio()           # variant changed: cleared
+        self.assertEqual(f.value, "")
+        self.assertTrue(any("NRF_ONLY_V0.52.kdhx" in m for m in f.logs))
+        # A file browsed before any radio is adopted, not cleared.
+        state["radio"] = None
+        ctrl._set_file_for_radio("/d/mine.kdhx", None)
+        state["radio"] = {"id": "generic"}
+        ctrl.sync_file_to_radio()
+        self.assertEqual(f.value, "/d/mine.kdhx")
+
+
+class TestCloseDuringFlash(unittest.TestCase):
+    """Fix 3: the window refuses to close while a flash is writing."""
+
+    def test_veto_only_while_flashing_and_vetoable(self):
+        from gui_workflow import should_veto_close as v
+        self.assertTrue(v(True, "flashing", True))
+        self.assertFalse(v(True, "flashing", False))   # forced close
+        self.assertFalse(v(False, "flashing", True))
+        self.assertFalse(v(True, "downloading", True))
+        self.assertFalse(v(False, None, True))
+
+    def test_frame_on_close_vetoes(self):
+        try:
+            import wx
+            import gui_main
+        except ImportError:
+            self.skipTest("wx not available")
+        shown = []
+        saved = gui_main.wx.MessageBox
+        gui_main.wx.MessageBox = lambda *a, **k: shown.append(a)
+        try:
+            ev = types.SimpleNamespace(
+                vetoed=False, skipped=False, CanVeto=lambda: True)
+            ev.Veto = lambda: setattr(ev, "vetoed", True)
+            ev.Skip = lambda: setattr(ev, "skipped", True)
+            fake = types.SimpleNamespace(_busy=True, _busy_state="flashing",
+                                         _closing=False)
+            gui_main.FlasherFrame._on_close(fake, ev)
+            self.assertTrue(ev.vetoed)
+            self.assertFalse(ev.skipped)
+            self.assertFalse(fake._closing)
+            self.assertEqual(len(shown), 1)
+            fake._busy = False
+            gui_main.FlasherFrame._on_close(fake, ev)
+            self.assertTrue(ev.skipped)
+            self.assertTrue(fake._closing)
+        finally:
+            gui_main.wx.MessageBox = saved
+
+
+class TestUpdateVerification(unittest.TestCase):
+    """Fix 4: updates are SHA-256 verified, never restart under work, and git
+    installs ask first."""
+
+    def setUp(self):
+        import updater
+        self.up = updater
+        self._orig_fetch_expected = updater.fetch_expected_sha256
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _release(self, with_sums=True):
+        assets = [{"name": "FlintWave-Flash-x86_64.AppImage",
+                   "browser_download_url": "https://x/app", "size": 3}]
+        if with_sums:
+            assets.append({"name": "SHA256SUMS",
+                           "browser_download_url": "https://x/sums"})
+        return {"assets": assets}
+
+    def test_asset_names_unchanged(self):
+        self.assertEqual(self.up.ASSET_PATTERNS, {
+            "linux_appimage": "FlintWave-Flash-x86_64.AppImage",
+            "windows_exe": "FlintWave-Flash.exe",
+            "windows_setup": "FlintWave-Flash-Setup.exe",
+            "macos_dmg": "FlintWave-Flash.dmg"})
+
+    def test_parse_and_lookup(self):
+        import hashlib
+        d = hashlib.sha256(b"abc").hexdigest()
+        text = "%s  FlintWave-Flash-x86_64.AppImage\n%s *FlintWave-Flash.exe\njunk\n" % (d, d.upper())
+        sums = self.up.parse_sha256sums(text)
+        self.assertEqual(sums["FlintWave-Flash.exe"], d)
+        got = self.up.fetch_expected_sha256(
+            self._release(), "FlintWave-Flash-x86_64.AppImage",
+            fetch=lambda url: text)
+        self.assertEqual(got, d)
+
+    def test_missing_sums_means_no_install(self):
+        self.assertIsNone(self.up.fetch_expected_sha256(
+            self._release(False), "FlintWave-Flash-x86_64.AppImage",
+            fetch=lambda url: ""))
+        self.assertIsNone(self.up.fetch_expected_sha256(
+            self._release(), "FlintWave-Flash-x86_64.AppImage",
+            fetch=lambda url: "nothing useful"))
+
+    def test_verify_sha256(self):
+        import hashlib
+        p = os.path.join(self.tmp, "f")
+        with open(p, "wb") as f:
+            f.write(b"abc")
+        self.assertTrue(self.up.verify_sha256(p, hashlib.sha256(b"abc").hexdigest()))
+        self.assertFalse(self.up.verify_sha256(p, hashlib.sha256(b"abd").hexdigest()))
+        self.assertFalse(self.up.verify_sha256(p, None))
+
+    def _controller(self, busy=False):
+        import gui_download
+        f = types.SimpleNamespace(_closing=False, _busy=busy)
+        f.file_path = types.SimpleNamespace(GetValue=lambda: "")
+        ctrl = gui_download.DownloadController(f)
+        ctrl.calls = []
+        ctrl.notify_update = lambda *a: ctrl.calls.append("notify")
+        ctrl._show_restart_button = lambda: ctrl.calls.append("button")
+        ctrl._show_update_progress = lambda *a: None
+        ctrl._do_restart_real = ctrl._do_restart
+        return gui_download, ctrl
+
+    def _patch(self, mod, **kw):
+        saved = {k: getattr(mod, k) for k in kw}
+        for k, v in kw.items():
+            setattr(mod, k, v)
+        self.addCleanup(lambda: [setattr(mod, k, v) for k, v in saved.items()])
+
+    def test_restart_deferred_while_busy(self):
+        gd, ctrl = self._controller(busy=True)
+        restarted = []
+        self._patch(self.up, apply_staged_update=lambda: restarted.append(1),
+                    restart_app=lambda: restarted.append(1))
+        ctrl._do_restart()
+        self.assertEqual(restarted, [])
+        self.assertEqual(ctrl.calls, ["button"])
+
+    def _run_check(self, sums_text, payload=b"abc"):
+        gd, ctrl = self._controller()
+        installed = []
+        fake_wx = types.SimpleNamespace(CallAfter=lambda fn, *a, **k: fn(*a, **k))
+        self._patch(gd, wx=fake_wx)
+
+        def fake_download(url, dest, progress_callback=None):
+            with open(dest, "wb") as f:
+                f.write(payload)
+            ctrl.dest = dest
+        self._patch(self.up,
+                    check_for_update=lambda: (True, "1", "2"),
+                    is_git_install=lambda: False,
+                    get_latest_release_full=lambda: self._release(sums_text is not None),
+                    get_platform_asset_url=lambda r: (
+                        "FlintWave-Flash-x86_64.AppImage", "https://x/app", 3),
+                    can_auto_install=lambda: True,
+                    _fetch_text=lambda url: sums_text or "",
+                    download_update=fake_download,
+                    install_update=lambda p: (installed.append(p), (True, p))[1])
+        # fetch_expected_sha256 binds _fetch_text as a default: route through it
+        orig = self._orig_fetch_expected
+        self._patch(self.up, fetch_expected_sha256=lambda r, n: orig(
+            r, n, fetch=lambda url: sums_text or ""))
+        ctrl._do_restart = lambda: ctrl.calls.append("restart")
+        import time as _t
+        saved_sleep = _t.sleep
+        _t.sleep = lambda s: None
+        try:
+            ctrl.check_update()
+        finally:
+            _t.sleep = saved_sleep
+        return ctrl, installed
+
+    def test_check_update_installs_only_verified(self):
+        import hashlib
+        good = hashlib.sha256(b"abc").hexdigest() + "  FlintWave-Flash-x86_64.AppImage\n"
+        ctrl, installed = self._run_check(good)
+        self.assertEqual(len(installed), 1)
+        # mkstemp name: random part between the fixed prefix and suffix.
+        name = os.path.basename(installed[0])
+        self.assertNotEqual(name, "flintwave-flash-update-FlintWave-Flash-x86_64.AppImage")
+        os.unlink(installed[0])
+        self.assertIn("restart", ctrl.calls)
+
+    def test_check_update_mismatch_or_missing_shows_link(self):
+        import hashlib
+        bad = hashlib.sha256(b"other").hexdigest() + "  FlintWave-Flash-x86_64.AppImage\n"
+        ctrl, installed = self._run_check(bad)
+        self.assertEqual(installed, [])
+        self.assertEqual(ctrl.calls, ["notify"])
+        self.assertFalse(os.path.exists(ctrl.dest))     # discarded
+        ctrl, installed = self._run_check(None)
+        self.assertEqual(installed, [])
+        self.assertEqual(ctrl.calls, ["notify"])
+
+    def test_git_install_asks_first(self):
+        gd, ctrl = self._controller()
+        pulled = []
+        self._patch(self.up, apply_update=lambda: (pulled.append(1), (True, ""))[1])
+
+        class Dlg:
+            answer = None
+            def __init__(self, *a, **k):
+                Dlg.style = a[3] if len(a) > 3 else k.get("style")
+            def ShowModal(self):
+                return Dlg.answer
+            def Destroy(self):
+                pass
+        fake_wx = types.SimpleNamespace(
+            CallAfter=lambda fn, *a, **k: fn(*a, **k), MessageDialog=Dlg,
+            YES_NO=1, NO_DEFAULT=2, ICON_QUESTION=4, ID_YES=5, ID_NO=6)
+        self._patch(gd, wx=fake_wx)
+        self._patch(gd.threading, Thread=lambda target, args, daemon: types.SimpleNamespace(
+            start=lambda: target(*args)))
+        ctrl._show_update_checking = lambda: None
+        ctrl._do_restart = lambda: ctrl.calls.append("restart")
+        Dlg.answer = 6
+        ctrl._ask_git_update("a", "b")
+        self.assertEqual(pulled, [])
+        self.assertEqual(ctrl.calls, ["notify"])
+        self.assertTrue(Dlg.style & fake_wx.NO_DEFAULT)
+        Dlg.answer = 5
+        ctrl._ask_git_update("a", "b")
+        self.assertEqual(pulled, [1])
+        self.assertEqual(ctrl.calls[-1], "restart")
+
+    def test_release_workflow_publishes_sha256sums(self):
+        base = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(base, ".github", "workflows",
+                               "build-release.yml")) as f:
+            wf = f.read()
+        self.assertIn("sha256sum", wf)
+        self.assertIn("ASSETS+=(SHA256SUMS)", wf)
+        for name in self.up.ASSET_PATTERNS.values():
+            self.assertIn(name, wf)
+
+
+class TestRadtelScrapeNoticeOnly(unittest.TestCase):
+    """Fix 5: a scraped radtels.com URL is never used for a download."""
+
+    def setUp(self):
+        import firmware_manifest as fm
+        self.fm = fm
+        self.saved = (dict(fm._scraped_hints), dict(fm._scrape_failed_at),
+                      fm._scrape_radtel_firmware)
+        fm._scraped_hints.clear()
+        fm._scrape_failed_at.clear()
+
+    def tearDown(self):
+        fm = self.fm
+        fm._scraped_hints.clear()
+        fm._scraped_hints.update(self.saved[0])
+        fm._scrape_failed_at.clear()
+        fm._scrape_failed_at.update(self.saved[1])
+        fm._scrape_radtel_firmware = self.saved[2]
+
+    def _manifest(self):
+        return {"rt-470": {"firmware_version": "1.25",
+                           "firmware_url": "https://cdn.shopify.com/pinned.rar",
+                           "firmware_sha256": "a" * 64}}
+
+    def test_newer_scrape_keeps_pinned_entry(self):
+        calls = []
+        self.fm._scrape_radtel_firmware = lambda rid: (calls.append(rid), {
+            "firmware_version": "1.30", "firmware_url": "https://cdn.shopify.com/new.rar",
+            "firmware_sha256": None})[1]
+        info = self.fm.get_radio_firmware_info("rt-470", self._manifest())
+        self.assertEqual(calls, [])          # GUI lookup never scrapes
+        self.fm.refresh_scraped_hints(now=1000)
+        info = self.fm.get_radio_firmware_info("rt-470", self._manifest())
+        self.assertEqual(info["firmware_url"], "https://cdn.shopify.com/pinned.rar")
+        self.assertEqual(info["firmware_sha256"], "a" * 64)
+        self.assertEqual(self.fm.get_scraped_hint("rt-470", self._manifest()), "1.30")
+
+    def test_older_scrape_gives_no_hint(self):
+        self.fm._scrape_radtel_firmware = lambda rid: {"firmware_version": "1.20"}
+        self.fm.refresh_scraped_hints(now=1000)
+        self.assertIsNone(self.fm.get_scraped_hint("rt-470", self._manifest()))
+
+    def test_failures_are_cached(self):
+        calls = []
+        self.fm._scrape_radtel_firmware = lambda rid: calls.append(rid)
+        self.fm.refresh_scraped_hints(now=1000)
+        n = len(calls)
+        self.assertGreater(n, 0)
+        self.fm.refresh_scraped_hints(now=1000 + 60)
+        self.assertEqual(len(calls), n)      # within TTL: not retried
+        self.fm.refresh_scraped_hints(now=1000 + self.fm.SCRAPE_FAILURE_TTL + 1)
+        self.assertEqual(len(calls), 2 * n)
+
+    def test_no_manifest_is_pure(self):
+        saved = self.fm.fetch_manifest
+        self.fm.fetch_manifest = lambda *a, **k: self.fail("network on lookup")
+        try:
+            self.assertIsNone(self.fm.get_radio_firmware_info("rt-470", None))
+            self.assertEqual(self.fm.get_older_versions("rt-470", None), [])
+        finally:
+            self.fm.fetch_manifest = saved
+
+    def test_gui_logs_hint_once(self):
+        try:
+            import gui_download
+            import i18n
+        except ImportError:
+            self.skipTest("gui_download not importable")
+        i18n.load_bundled_en()
+        self.fm._scraped_hints["rt-470"] = {"firmware_version": "1.30"}
+        f = types.SimpleNamespace(logs=[])
+        f.log_msg = f.logs.append
+        ctrl = gui_download.DownloadController(f)
+        ctrl.manifest = self._manifest()
+        ctrl._log_scraped_hint({"id": "rt-470"})
+        ctrl._log_scraped_hint({"id": "rt-470"})
+        self.assertEqual(len(f.logs), 1)
+        self.assertIn("1.30", f.logs[0])
+        self.assertIn("radtels.com", f.logs[0])
+
+
+class TestSerialPortGuard(unittest.TestCase):
+    """Fix 6: probe and flash/diag/dry-run/read-version never overlap."""
+
+    def setUp(self):
+        import gui_handset
+        self.gh = gui_handset
+
+    def test_guard_is_exclusive_and_non_blocking(self):
+        g = self.gh.PortGuard()
+        self.assertTrue(g.try_acquire("probe"))
+        self.assertFalse(g.try_acquire("operation"))
+        self.assertEqual(g.owner, "probe")
+        g.release()
+        self.assertTrue(g.try_acquire("operation"))
+        g.release()
+        g.release()                       # extra release is harmless
+        self.assertFalse(g.busy())
+
+    def _handset(self, busy=False):
+        f = types.SimpleNamespace(_busy=busy, port_guard=self.gh.PortGuard())
+        hc = self.gh.HandsetController(f)
+        return f, hc
+
+    def test_poll_signature_committed_only_when_refresh_ran(self):
+        f, hc = self._handset(busy=True)
+        hc.poll_refresh(("/dev/ttyUSB0",))      # refresh skipped (busy)
+        self.assertIsNone(hc._poll_signature)
+        ran = []
+        hc.refresh_ports = lambda probe=False, preserve=False: (ran.append(1), True)[1]
+        hc.poll_refresh(("/dev/ttyUSB0",))
+        self.assertEqual(hc._poll_signature, ("/dev/ttyUSB0",))
+
+    def test_probe_skipped_while_operation_holds_ports(self):
+        f, hc = self._handset()
+        started = []
+        saved_enum = self.gh.enumerate_serial_ports
+        saved_wx, saved_thread = self.gh.wx, self.gh.threading.Thread
+        self.gh.enumerate_serial_ports = lambda: [{
+            "device": "/dev/ttyUSB0", "cable": "PC03", "status": "status.unknown",
+            "progress": "", "is_pc03": False}]
+        self.gh.wx = types.SimpleNamespace(CallAfter=lambda *a, **k: None)
+        self.gh.threading.Thread = lambda target, daemon: types.SimpleNamespace(
+            start=lambda: started.append(target))
+        lst = types.SimpleNamespace(
+            GetItemCount=lambda: 0, DeleteAllItems=lambda: None,
+            InsertItem=lambda i, s: 0, SetItem=lambda *a: None)
+        f.handset_list = lst
+        f._handset_checkboxes_supported = True
+        f.handset_summary = types.SimpleNamespace(SetLabel=lambda s: None)
+        f.refresh_btn = types.SimpleNamespace(Disable=lambda: None)
+        f._check_serial_permissions = lambda devs: None
+        try:
+            self.assertTrue(f.port_guard.try_acquire("operation"))
+            self.assertTrue(hc.refresh_ports(probe=True))
+            self.assertEqual(started, [])          # probe skipped
+            self.assertFalse(hc._probing)
+            f.port_guard.release()
+            hc.refresh_ports(probe=True)
+            self.assertEqual(len(started), 1)      # probe ran, holds the guard
+            self.assertEqual(f.port_guard.owner, "probe")
+        finally:
+            self.gh.enumerate_serial_ports = saved_enum
+            self.gh.wx, self.gh.threading.Thread = saved_wx, saved_thread
+            f.port_guard.release()
+
+    def test_operation_refused_while_probing(self):
+        try:
+            import gui_flash
+            import i18n
+        except ImportError:
+            self.skipTest("gui_flash not importable (needs wx)")
+        i18n.load_bundled_en()
+        shown = []
+        saved = gui_flash.wx
+        gui_flash.wx = types.SimpleNamespace(
+            MessageBox=lambda *a: shown.append(a), OK=1, ICON_INFORMATION=2)
+        try:
+            f = types.SimpleNamespace(port_guard=self.gh.PortGuard())
+            ctrl = gui_flash.FlashController(f)
+            f.port_guard.try_acquire("probe")
+            self.assertFalse(ctrl.acquire_ports())
+            self.assertEqual(len(shown), 1)
+            f.port_guard.release()
+            self.assertTrue(ctrl.acquire_ports())
+            self.assertEqual(f.port_guard.owner, "operation")
+            ctrl.release_ports()
+            self.assertFalse(f.port_guard.busy())
+        finally:
+            gui_flash.wx = saved
+
+
+class TestFlashReviewFixes(unittest.TestCase):
+    """Review of flash-safety-fixes: guard not leaked, variant not guessed."""
+
+    def setUp(self):
+        try:
+            import gui_flash
+        except ImportError:
+            self.skipTest("gui_flash not importable (needs wx)")
+        import gui_handset
+        self.gf, self.gh = gui_flash, gui_handset
+
+    def test_unresolved_variant_detected(self):
+        f = types.SimpleNamespace(_selected_row=lambda: {"kind": "group"})
+        self.assertTrue(self.gf.unresolved_variant(f))
+        f._selected_row = lambda: {"kind": "radio"}
+        self.assertFalse(self.gf.unresolved_variant(f))
+        f._selected_row = lambda: None
+        self.assertFalse(self.gf.unresolved_variant(f))
+        self.assertFalse(self.gf.unresolved_variant(types.SimpleNamespace()))
+
+    def test_job_failure_does_not_leave_ports_guarded(self):
+        f = types.SimpleNamespace(
+            _busy=False, port_guard=self.gh.PortGuard(),
+            file_path=types.SimpleNamespace(GetValue=lambda: "/tmp/x.kdhx"),
+            log=types.SimpleNamespace(Clear=lambda: None),
+            progress=types.SimpleNamespace(SetValue=lambda v: None))
+        ctrl = self.gf.FlashController(f)
+
+        def boom(*a, **k):
+            raise RuntimeError("selection vanished")
+        ctrl.make_job = boom
+        with self.assertRaises(RuntimeError):
+            ctrl.on_dry_run(None)
+        self.assertFalse(f.port_guard.busy())
+        self.assertFalse(f._busy)
+
+
+class TestSafetyTranslations(unittest.TestCase):
+    """Every safety.* key the code uses exists in all eight catalogs with the
+    same placeholders as English."""
+
+    LANGS = ["en", "zh-CN", "fr", "de", "it", "es", "ar", "ru"]
+
+    def _cat(self, code):
+        base = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(base, "translations", code + ".json"),
+                  encoding="utf-8") as fh:
+            return json.load(fh)
+
+    def test_keys_everywhere_with_matching_placeholders(self):
+        import re
+        base = os.path.dirname(os.path.abspath(__file__))
+        en = self._cat("en")
+        used = set()
+        for name in ("gui_flash.py", "gui_download.py", "gui_main.py",
+                     "gui_workflow.py"):
+            with open(os.path.join(base, name), encoding="utf-8") as fh:
+                used.update(re.findall(r'"(safety\.[a-z_]+)"', fh.read()))
+        self.assertGreaterEqual(len(used), 12)
+        for code in self.LANGS:
+            cat = self._cat(code)
+            for k in used:
+                self.assertIn(k, cat, (code, k))
+                self.assertEqual(sorted(re.findall(r"\{\w+\}", en[k])),
+                                 sorted(re.findall(r"\{\w+\}", cat[k])), (code, k))
 
 
 if __name__ == "__main__":

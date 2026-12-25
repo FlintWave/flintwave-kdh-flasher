@@ -4,7 +4,7 @@
     "language_label": "中文",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 75
+    "machine_translations_added": 87
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "在任何操作系统上为 BTECH、Baofeng、Radtel\n等使用 KDH bootloader 的电台刷写 .kdhx 固件。",
@@ -308,5 +308,18 @@
   "log.version_read_result": "{radio} 的已安装版本：{version}（从对讲机读取，未确认）",
   "log.version_read_none": "无法读取版本。如果对讲机显示 PROGRAM 界面，请关机后重新开机。",
   "log.version_saved": "已记住 {version} 为 {radio} 的已安装版本。",
-  "log.version_entry_invalid": "已忽略“{version}”：不是 0.53 或 2.13A 这样的版本号。"
+  "log.version_entry_invalid": "已忽略“{version}”：不是 0.53 或 2.13A 这样的版本号。",
+  "safety.file_mismatch_title": "固件文件与电台不匹配",
+  "safety.file_wrong_extension": "文件 {file} 不是 {radio} 所需的类型。刷入为其他电台制作的固件可能导致电台无法启动。\n\n请取消并选择此电台的固件，除非您确定此文件正确。",
+  "safety.file_wrong_pattern": "文件 {file} 看起来不是 {radio} 的固件（应为类似 {pattern} 的名称）。刷入为其他电台或其他版本制作的固件可能导致电台无法启动。\n\n请取消并选择此电台的固件，除非您确定此文件正确。",
+  "safety.button_flash_this_file": "仍然刷入此文件",
+  "safety.log_file_cleared": "已清除固件文件 {file}，因为所选电台已更改。请为新电台下载或选择固件。",
+  "safety.close_while_flashing_title": "正在刷写",
+  "safety.close_while_flashing_body": "固件仍在写入电台。现在关闭会使刷写中途停止，可能导致电台无法启动。\n\n请等待日志显示刷写完成或失败后再关闭应用。",
+  "safety.git_update_title": "有可用更新",
+  "safety.git_update_body": "应用有新版本可用（{local} → {remote}）。现在更新吗？应用将运行 git pull 然后重启。\n\n选择“否”保留当前版本；更新链接会保留在状态栏中。",
+  "safety.scraped_newer": "radtels.com 上可能有更新的版本：v{version}。“下载”按钮仍使用已校验（固定哈希）的版本。如需尝试新版本，请自行从 {url} 下载，然后用“浏览”选择。",
+  "safety.ports_busy_title": "串口正在使用",
+  "safety.ports_busy_body": "应用仍在检测已连接的电台。请等待“状态”列不再显示“探测中…”后再试。",
+  "safety.variant_unresolved_body": "此电台有多个硬件版本，需要不同的固件。请先回答电台选择框下方的硬件版本问题，以便应用根据您的版本检查文件。"
 }

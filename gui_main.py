@@ -26,6 +26,7 @@ from gui_dialogs import (
 )
 from gui_themes import apply_theme, THEME_PALETTES, MOCHA_PALETTE
 from gui_themes import _walk as _theme_walk, _style_widget as _theme_style_widget
+from gui_workflow import should_veto_close
 from gui_workflow import (
     compute_gates,
     HINT_STATES as WORKFLOW_HINT_STATES,
@@ -39,9 +40,9 @@ from gui_columns import (
 from gui_hints import HintPresenter, format_variant_prompt
 from gui_download import DownloadController
 from gui_flash import FlashController
-from gui_handset import HandsetController
+from gui_handset import HandsetController, PortGuard
 
-VERSION = "26.12.3"
+VERSION = "26.12.4"
 
 FONT_SIZES = [9, 11, 12, 14, 16]
 
@@ -91,6 +92,9 @@ class FlasherFrame(wx.Frame):
         self._perm_dialog_shown = False  # serial-permission dialog: once per session
         # Handset-column behavior (port discovery, probe, poll, selection) lives
         # in HandsetController; the frame exposes thin delegators below.
+        # One guard for every serial-port user (probe, flash, diagnostics,
+        # dry run, version read) so no two open ports at the same time.
+        self.port_guard = PortGuard()
         self.handset = HandsetController(self)
         # Instructions-panel presentation (hint state machine + per-radio info)
         # lives in HintPresenter; the frame exposes thin delegators below.
@@ -1094,6 +1098,7 @@ class FlasherFrame(wx.Frame):
         """Record a variant answer and refresh the panel + Download gating."""
         self._variant_choice[group_id] = choice
         self._terminal_state = None
+        self.download.sync_file_to_radio()
         self._update_radio_info()
         self._update_workflow_gating()
 
@@ -1145,6 +1150,16 @@ class FlasherFrame(wx.Frame):
         self.download._do_restart()
 
     def _on_close(self, event):
+        # Closing mid-flash kills the worker and can leave the radio without
+        # a bootable image: refuse while a flash runs (when the close can be
+        # vetoed) and say why.
+        if should_veto_close(self._busy, getattr(self, "_busy_state", None),
+                             event.CanVeto()):
+            event.Veto()
+            wx.MessageBox(t("safety.close_while_flashing_body"),
+                          t("safety.close_while_flashing_title"),
+                          wx.OK | wx.ICON_WARNING, self)
+            return
         # Signal the daemon background loops (port poll, update check) to stop
         # touching the frame, then let the default close proceed.
         self._closing = True
@@ -1307,14 +1322,14 @@ class FlasherFrame(wx.Frame):
     def on_flash(self, event):
         self.flash.on_flash(event)
 
-    def _batch_flash_thread(self, selected_idxs, firmware_path):
-        self.flash.batch_flash_thread(selected_idxs, firmware_path)
+    def _batch_flash_thread(self, job):
+        self.flash.batch_flash_thread(job)
 
     def _prompt_continue_batch(self, port, err):
         return self.flash.prompt_continue_batch(port, err)
 
-    def _flash_thread(self, port, firmware_path, handset_idx=None):
-        self.flash.flash_thread(port, firmware_path, handset_idx)
+    def _flash_thread(self, job):
+        self.flash.flash_thread(job)
 
     def _flash_thread_btf(self, port, firmware_path, handset_idx, radio):
         self.flash.flash_thread_btf(port, firmware_path, handset_idx, radio)
@@ -1380,8 +1395,8 @@ class FlasherFrame(wx.Frame):
     def on_dry_run(self, event):
         self.flash.on_dry_run(event)
 
-    def _dryrun_thread(self, firmware_path):
-        self.flash.dryrun_thread(firmware_path)
+    def _dryrun_thread(self, job):
+        self.flash.dryrun_thread(job)
 
     def on_diag(self, event):
         self.flash.on_diag(event)
@@ -1389,8 +1404,8 @@ class FlasherFrame(wx.Frame):
     def on_read_version(self, event):
         self.flash.on_read_version(event)
 
-    def _diag_thread(self, port):
-        self.flash.diag_thread(port)
+    def _diag_thread(self, job):
+        self.flash.diag_thread(job)
 
 
 def detect_os_theme():

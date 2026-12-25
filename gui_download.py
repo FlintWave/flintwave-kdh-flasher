@@ -76,6 +76,11 @@ class DownloadController:
         # hint presenter and flash workers keep reading frame.manifest.
         self.manifest = None
         self._update_url = None   # set by notify_update when an update is detected
+        # Resolved radio id the chosen firmware file was downloaded or picked
+        # for. When the resolved radio changes, sync_file_to_radio clears the
+        # file so a file meant for another radio/variant is never flashed.
+        self._file_radio_id = None
+        self._scrape_hint_logged = set()   # radio ids already told about
 
         # Auto-updater state
         self._update_downloaded_path = None
@@ -89,6 +94,12 @@ class DownloadController:
     def fetch_manifest(self):
         try:
             self.manifest = fm.fetch_manifest()
+            try:
+                # Radtel scrape runs here, off the GUI thread; GUI lookups
+                # only read its cache.
+                fm.refresh_scraped_hints()
+            except Exception:
+                pass
             wx.CallAfter(self.update_radio_info)
         except Exception:
             pass
@@ -113,16 +124,10 @@ class DownloadController:
 
             self._update_remote_version = remote_info
 
-            # For git installs, try a quick git pull
+            # Git installs: ask before pulling new code and restarting (No is
+            # the default); a declined or failed pull just shows the link.
             if updater.is_git_install():
-                wx.CallAfter(self._show_update_checking)
-                success, msg = updater.apply_update()
-                if success and not self._user_has_started_work():
-                    wx.CallAfter(self._do_restart)
-                elif success:
-                    wx.CallAfter(self._show_restart_button)
-                else:
-                    wx.CallAfter(self.notify_update, local_info, remote_info)
+                wx.CallAfter(self._ask_git_update, local_info, remote_info)
                 return
 
             # Packaged builds: fetch release info and download the asset
@@ -143,8 +148,18 @@ class DownloadController:
             wx.CallAfter(self._show_update_progress, 0,
                          t("statusbar.update_downloading"))
 
-            dest = os.path.join(tempfile.gettempdir(),
-                                "flintwave-flash-update-" + asset_name)
+            expected = updater.fetch_expected_sha256(release, asset_name)
+            if not expected:
+                # No SHA256SUMS (release older than 26.12.4) or asset not
+                # listed: never install an unverified binary.
+                wx.CallAfter(self.notify_update, local_info, remote_info)
+                return
+
+            # Unpredictable name, created 0600 by mkstemp (no /tmp symlink or
+            # pre-planted file race).
+            fd, dest = tempfile.mkstemp(prefix="flintwave-flash-update-",
+                                        suffix="-" + asset_name)
+            os.close(fd)
             try:
                 def on_progress(downloaded, total):
                     if self._update_download_cancelled:
@@ -158,6 +173,12 @@ class DownloadController:
                 updater.download_update(asset_url, dest,
                                         progress_callback=on_progress)
             except Exception:
+                self._discard(dest)
+                wx.CallAfter(self.notify_update, local_info, remote_info)
+                return
+
+            if not updater.verify_sha256(dest, expected):
+                self._discard(dest)
                 wx.CallAfter(self.notify_update, local_info, remote_info)
                 return
 
@@ -177,6 +198,44 @@ class DownloadController:
         except Exception:
             # Background thread — never crash the app for an update failure
             pass
+
+    @staticmethod
+    def _discard(path):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+    def _ask_git_update(self, local_info, remote_info):
+        """GUI thread: Yes/No (No default) before git pull + restart."""
+        frame = self.frame
+        if frame._closing:
+            return
+        dlg = wx.MessageDialog(
+            frame, t("safety.git_update_body").format(
+                local=local_info, remote=remote_info),
+            t("safety.git_update_title"),
+            wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION)
+        ok = dlg.ShowModal() == wx.ID_YES
+        dlg.Destroy()
+        if not ok:
+            self.notify_update(local_info, remote_info)
+            return
+        self._show_update_checking()
+        threading.Thread(target=self._git_update_thread,
+                         args=(local_info, remote_info), daemon=True).start()
+
+    def _git_update_thread(self, local_info, remote_info):
+        try:
+            success, _msg = updater.apply_update()
+        except Exception:
+            success = False
+        if success and not self._user_has_started_work():
+            wx.CallAfter(self._do_restart)
+        elif success:
+            wx.CallAfter(self._show_restart_button)
+        else:
+            wx.CallAfter(self.notify_update, local_info, remote_info)
 
     def _user_has_started_work(self):
         """True if the user has interacted with any workflow step."""
@@ -255,6 +314,11 @@ class DownloadController:
         frame = self.frame
         if frame._closing:
             return
+        if frame._busy:
+            # Never restart under a running flash/download: defer to the
+            # "Restart to Update" button, which itself refuses while busy.
+            self._show_restart_button()
+            return
         try:
             frame.status_bar_panel.update_progress.Hide()
             frame.status_bar_panel.restart_btn.Hide()
@@ -314,6 +378,21 @@ class DownloadController:
         version = manifest_ver
         return url, version
 
+    def _log_scraped_hint(self, radio):
+        """Once per radio per session: mention a newer radtels.com version.
+        Never downloaded automatically (no pinned SHA-256)."""
+        rid = radio.get("id")
+        if rid in self._scrape_hint_logged:
+            return
+        try:
+            newer = fm.get_scraped_hint(rid, self.manifest)
+        except Exception:
+            newer = None
+        if newer:
+            self._scrape_hint_logged.add(rid)
+            self.frame.log_msg(t("safety.scraped_newer").format(
+                version=newer, url=fm.RADTEL_DOWNLOAD_URL))
+
     def update_radio_info(self):
         """Refresh the Download button label/state for the selected radio.
 
@@ -333,6 +412,7 @@ class DownloadController:
 
         if radio:
             url, version = self.get_firmware_url_and_version(radio)
+            self._log_scraped_hint(radio)
             has_url = bool(url)
             if not frame._busy:
                 frame.download_btn.Enable(has_url)
@@ -350,9 +430,41 @@ class DownloadController:
 
         frame._set_hint(frame._compute_hint_state())
 
+    def _set_file_for_radio(self, path, radio_id):
+        """Set the firmware path and remember which radio it was chosen for."""
+        self._file_radio_id = radio_id
+        self.frame.file_path.SetValue(path)
+
+    def sync_file_to_radio(self):
+        """Clear the firmware file when the resolved radio id changed.
+
+        A file chosen before any radio was resolved is adopted by the first
+        radio resolved; after that any change (including back to an unresolved
+        variant) clears it, with a log line saying why.
+        """
+        frame = self.frame
+        radio = frame._get_selected_radio()
+        current = radio["id"] if radio else None
+        try:
+            path = frame.file_path.GetValue()
+        except Exception:
+            return
+        if not path:
+            self._file_radio_id = current
+            return
+        if self._file_radio_id is None:
+            self._file_radio_id = current
+            return
+        if current != self._file_radio_id:
+            frame.log_msg(t("safety.log_file_cleared").format(
+                file=os.path.basename(path)))
+            self._file_radio_id = current
+            frame.file_path.SetValue("")
+
     def on_radio_changed(self, event):
         frame = self.frame
         frame._terminal_state = None
+        self.sync_file_to_radio()
         self.update_radio_info()
         frame._update_workflow_gating()
 
@@ -395,6 +507,17 @@ class DownloadController:
     def download_thread(self, radio, url=None, expected_sha256=None):
         frame = self.frame
         try:
+            if self.manifest is None:
+                # Download clicked before the startup manifest fetch finished:
+                # fetch it here (worker thread) so the hash pin is not skipped.
+                try:
+                    self.manifest = fm.fetch_manifest()
+                except Exception:
+                    self.manifest = None
+                info = fm.get_radio_firmware_info(radio["id"], self.manifest)
+                if info:
+                    url = info.get("firmware_url") or url
+                    expected_sha256 = info.get("firmware_sha256") or expected_sha256
             frame.log_msg(t("log.downloading_for").format(radio=radio['name']))
             frame.log_msg(t("log.url").format(url=url or radio.get('firmware_url', 'N/A')))
             frame.log_msg("")
@@ -414,7 +537,7 @@ class DownloadController:
             frame.log_msg("")
             frame.log_msg(t("log.firmware_ready"))
 
-            wx.CallAfter(frame.file_path.SetValue, kdhx_path)
+            wx.CallAfter(self._set_file_for_radio, kdhx_path, radio["id"])
             frame._terminal_state = None
 
         except Exception as e:
@@ -470,7 +593,8 @@ class DownloadController:
                             wildcard=t("filedlg.wildcard"),
                             style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST)
         if dlg.ShowModal() == wx.ID_OK:
-            frame.file_path.SetValue(dlg.GetPath())
+            radio = frame._get_selected_radio()
+            self._set_file_for_radio(dlg.GetPath(), radio["id"] if radio else None)
         dlg.Destroy()
         frame._terminal_state = None
         frame._set_hint(frame._compute_hint_state())

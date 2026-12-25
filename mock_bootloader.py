@@ -193,13 +193,27 @@ class KDHBootloader:
                                 retryable) on their first attempt then ACK.
       * ``chunk_fatal``       — ``(seq, code)`` returning a fatal error (0xE4)
                                 for that chunk on every attempt.
+      * ``corrupt_reply_once`` — seq numbers whose first reply has a bad CRC
+                                (the chunk IS written; the flasher must abort).
+      * ``corrupt_all_replies`` — every reply has a bad CRC.
+      * ``corrupt_handshake_once`` — the first handshake reply has a bad CRC.
+
+    A resend of the chunk just written (same seq, back to back) rewrites it
+    instead of appending: the model assumes the radio writes by sequence
+    number. That assumption is unverified on hardware.
     """
 
     HEADER = 0xAA
     TRAILER = 0xEF
 
     def __init__(self, *, bad_handshake=False, chunk_nak_once=None,
-                 chunk_fatal=None):
+                 chunk_fatal=None, corrupt_reply_once=None,
+                 corrupt_all_replies=False, corrupt_handshake_once=False):
+        self.corrupt_handshake_once = corrupt_handshake_once
+        self.corrupt_reply_once = set(corrupt_reply_once or ())
+        self.corrupt_all_replies = corrupt_all_replies
+        self._corrupted = set()
+        self._last_seq = None
         self.bad_handshake = bad_handshake
         self.chunk_nak_once = set(chunk_nak_once or ())
         self.chunk_fatal = chunk_fatal
@@ -229,6 +243,24 @@ class KDHBootloader:
         return _kdh.build_packet(cmd, status)
 
     def handle(self, packet):
+        resp = self._handle(packet)
+        cmd, seed = packet[1], packet[2]
+        corrupt = self.corrupt_all_replies or (
+            cmd == _kdh.CMD_UPDATE and seed in self.corrupt_reply_once
+            and seed not in self._corrupted) or (
+            cmd == _kdh.CMD_HANDSHAKE and self.corrupt_handshake_once
+            and "hs" not in self._corrupted)
+        if corrupt and cmd == _kdh.CMD_HANDSHAKE:
+            self._corrupted.add("hs")
+        if corrupt and resp:
+            if cmd == _kdh.CMD_UPDATE:
+                self._corrupted.add(seed)
+            resp = bytearray(resp)
+            resp[-2] ^= 0xFF                   # break the CRC low byte
+            resp = bytes(resp)
+        return resp
+
+    def _handle(self, packet):
         cmd = packet[1]
         seed = packet[2]
         data_len = (packet[3] << 8) | packet[4]
@@ -264,7 +296,11 @@ class KDHBootloader:
             if seq in self.chunk_nak_once and seq not in self._naked:
                 self._naked.add(seq)
                 return self._resp(cmd, 0xE2)   # retryable; chunk not stored
-            self.received_chunks.append(data)
+            if seq == self._last_seq and self.received_chunks:
+                self.received_chunks[-1] = data    # resend: rewrite same seq
+            else:
+                self.received_chunks.append(data)
+            self._last_seq = seq
             return self._resp(cmd, ACK)
 
         if cmd == _kdh.CMD_UPDATE_END:
@@ -306,7 +342,11 @@ class BTFBootloader:
     TRAILER = 0x55
 
     def __init__(self, *, model_mismatch=False, chunk_nak_once=None,
-                 chunk_fatal=None, end_status=ACK):
+                 chunk_fatal=None, end_status=ACK, silent_at=None):
+        # silent_at: (cmd, seq-or-None) — from that command on, never reply
+        # (radio dropped out of bootloader mode / cable pulled).
+        self.silent_at = silent_at
+        self._silent = False
         self.model_mismatch = model_mismatch
         self.chunk_nak_once = set(chunk_nak_once or ())
         self.chunk_fatal = chunk_fatal
@@ -349,6 +389,12 @@ class BTFBootloader:
         crc_calc = crc16_ccitt(packet[1:6 + data_len])
         if packet[-1] != self.TRAILER or crc_recv != crc_calc:
             return self._resp(cmd, 0xE2)
+
+        if self.silent_at and cmd == self.silent_at[0] and (
+                self.silent_at[1] is None or args == self.silent_at[1]):
+            self._silent = True
+        if self._silent:
+            return b""
 
         if cmd == _btf.CMD_PROBE:
             self.state = "probed"

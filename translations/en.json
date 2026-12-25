@@ -282,5 +282,18 @@
   "log.version_read_result": "Installed version of {radio}: {version} (read from the radio, unconfirmed)",
   "log.version_read_none": "No version could be read. If the radio shows a PROGRAM screen, power-cycle it.",
   "log.version_saved": "Remembered {version} as the installed version of {radio}.",
-  "log.version_entry_invalid": "Ignored \"{version}\": not a version number such as 0.53 or 2.13A."
+  "log.version_entry_invalid": "Ignored \"{version}\": not a version number such as 0.53 or 2.13A.",
+  "safety.file_mismatch_title": "Firmware file does not match the radio",
+  "safety.file_wrong_extension": "The file {file} is not the right type for the {radio}. Flashing firmware made for a different radio can leave it unable to start.\n\nCancel and choose the firmware for this radio, unless you are sure this file is correct.",
+  "safety.file_wrong_pattern": "The file {file} does not look like firmware for the {radio} (expected a name like {pattern}). Flashing firmware made for a different radio or variant can leave it unable to start.\n\nCancel and choose the firmware for this radio, unless you are sure this file is correct.",
+  "safety.button_flash_this_file": "Flash this file anyway",
+  "safety.log_file_cleared": "Firmware file {file} was cleared because the selected radio changed. Download or choose the firmware for the new radio.",
+  "safety.close_while_flashing_title": "Flash in progress",
+  "safety.close_while_flashing_body": "A flash is still writing to the radio. Closing now stops it part way and can leave the radio unable to start.\n\nWait until the Log says the flash is complete or has failed, then close the app.",
+  "safety.git_update_title": "Update available",
+  "safety.git_update_body": "A newer version of the app is available ({local} → {remote}). Update now? The app will run git pull and then restart.\n\nChoose No to keep this version; the update link stays in the status bar.",
+  "safety.scraped_newer": "A newer version may be available on radtels.com: v{version}. The Download button still uses the checked (hash-pinned) release. To try the newer one, download it yourself from {url} and choose it with Browse.",
+  "safety.ports_busy_title": "Serial ports in use",
+  "safety.ports_busy_body": "The app is still checking the connected radios. Wait until the Status column stops showing \"Probing\", then try again.",
+  "safety.variant_unresolved_body": "This radio comes in hardware versions that need different firmware. Answer the hardware-version question under the radio picker first, so the app can check the file against your version."
 }
