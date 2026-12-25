@@ -6008,7 +6008,10 @@ sys.exit(2)
         self.assertEqual(os.listdir(dest), [])    # unusable keys removed
 
     def test_refuses_repository_git_tree_and_synced_folders(self):
+        import shutil as _sh
         import subprocess as _sp
+        if _sh.which("git") is None:
+            self.skipTest("git not installed")
         inside = os.path.join(self.here, "tmp-keys-test")
         r = self._run(inside)
         self.assertNotEqual(r.returncode, 0)
