@@ -4,7 +4,7 @@
     "language_label": "Français",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 88
+    "machine_translations_added": 100
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Flashez des micrologiciels .kdhx sur les radios BTECH, Baofeng, Radtel\net les autres radios à bootloader KDH, depuis n'importe quel OS.",
@@ -316,10 +316,22 @@
   "safety.log_file_cleared": "Le fichier firmware {file} a été retiré car la radio sélectionnée a changé. Téléchargez ou choisissez le firmware de la nouvelle radio.",
   "safety.close_while_flashing_title": "Flashage en cours",
   "safety.close_while_flashing_body": "Le firmware est en cours d'écriture sur la radio. Fermer maintenant l'interrompt en cours de route et peut empêcher la radio de démarrer.\n\nAttendez que le journal indique que le flashage est terminé ou a échoué, puis fermez l'application.",
-  "safety.git_update_title": "Mise à jour disponible",
-  "safety.git_update_body": "Une version plus récente de l'application est disponible ({local} → {remote}). Mettre à jour maintenant ? L'application exécutera git pull puis redémarrera.\n\nChoisissez Non pour garder cette version ; le lien de mise à jour reste dans la barre d'état.",
   "safety.scraped_newer": "Une version plus récente est peut-être disponible sur radtels.com : v{version}. Le bouton Télécharger utilise toujours la version vérifiée (empreinte fixée). Pour essayer la nouvelle, téléchargez-la vous-même depuis {url} et choisissez-la avec Parcourir.",
   "safety.ports_busy_title": "Ports série occupés",
   "safety.ports_busy_body": "L'application vérifie encore les radios connectées. Attendez que la colonne État n'affiche plus « Sondage… », puis réessayez.",
-  "safety.variant_unresolved_body": "Cette radio existe en plusieurs versions matérielles qui demandent des firmwares différents. Répondez d'abord à la question sur la version matérielle sous le sélecteur de radio, afin que l'application puisse vérifier le fichier pour votre version."
+  "safety.variant_unresolved_body": "Cette radio existe en plusieurs versions matérielles qui demandent des firmwares différents. Répondez d'abord à la question sur la version matérielle sous le sélecteur de radio, afin que l'application puisse vérifier le fichier pour votre version.",
+  "dialog.about.auto_update": "Mettre à jour automatiquement (vérification une fois par jour)",
+  "dialog.about.check_now": "Rechercher des mises à jour maintenant",
+  "dialog.about.update_checking": "Recherche de mises à jour…",
+  "dialog.about.update_current": "Vous avez la dernière version.",
+  "dialog.about.update_ready": "La version {version} est prête. Cliquez sur « Redémarrer pour mettre à jour » dans la barre d'état pour l'installer.",
+  "dialog.about.update_link": "La version {version} est disponible mais ne peut pas être installée automatiquement sur ce système. Utilisez le lien « Mise à jour disponible » dans la barre d'état.",
+  "dialog.about.update_failed": "Impossible de rechercher des mises à jour. Réessayez plus tard.",
+  "dialog.about.update_busy": "Une recherche de mises à jour est déjà en cours.",
+  "statusbar.update_checking": "Recherche de mises à jour…",
+  "statusbar.update_downloading": "Téléchargement de la mise à jour…",
+  "statusbar.update_downloading_pct": "Mise à jour… {pct} %",
+  "statusbar.restart_to_update": "Redémarrer pour mettre à jour",
+  "statusbar.restart_tooltip": "La version {version} est prête à être installée. Cliquez pour redémarrer maintenant.",
+  "statusbar.update_busy_warning": "Une opération est en cours. La mise à jour sera installée au redémarrage de l'application."
 }

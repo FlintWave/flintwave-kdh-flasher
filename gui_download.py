@@ -17,10 +17,12 @@ plus the "a newer app release exists" status-bar notification. It owns:
   * **Background tasks** — ``fetch_manifest`` and ``check_update`` run on daemon
     threads at startup; ``notify_update`` / ``show_update_link`` surface a newer
     release as a clickable status-bar link.
-  * **Auto-update** — ``check_update`` now downloads the update asset in the
-    background. If the user hasn't started work yet, it installs immediately
-    and restarts. If work is in progress, the download continues silently and
-    a "Restart to Update" button appears in the status bar.
+  * **Auto-update:** ``check_update`` runs updater.check_and_prepare, which
+    verifies the release's signed manifest before downloading or installing
+    anything (see updater.py). If the user hasn't started work yet, a ready
+    update installs and restarts immediately; otherwise a "Restart to Update"
+    button appears in the status bar. Installs that can't update themselves
+    get the Update Available link.
 
 ``DownloadController`` collaborates with the owning frame for everything only
 the frame can provide: the ``download_btn`` / ``file_path`` / ``radio_combo`` /
@@ -52,7 +54,6 @@ calling the same names, exactly as HandsetController's delegators do.
 """
 
 import os
-import tempfile
 import threading
 
 try:
@@ -83,9 +84,7 @@ class DownloadController:
         self._scrape_hint_logged = set()   # radio ids already told about
 
         # Auto-updater state
-        self._update_downloaded_path = None
         self._update_remote_version = None
-        self._update_download_cancelled = False
 
     # ------------------------------------------------------------------
     # Background tasks
@@ -104,138 +103,78 @@ class DownloadController:
         except Exception:
             pass
 
-    def check_update(self):
-        """Background check for a newer release; auto-download and install.
+    def check_update(self, manual=False, on_result=None):
+        """Background update check (daemon thread); installs when it can.
 
-        On startup (before the user has interacted): downloads the update,
-        shows a progress indicator in the status bar, and if the user still
-        hasn't started work, installs + restarts automatically.
+        Automatic checks (manual=False) wait two seconds after startup, and
+        updater.check_and_prepare skips them when automatic updates are off
+        or the last check was less than a day ago. Every download is checked
+        against the release's signed manifest before anything is staged.
 
-        If the user starts work during the download: the download continues
-        silently, and once complete a "Restart to Update" button appears in
-        the status bar.
+        Outcome:
+          * "ready" on an automatic check while the user hasn't started work:
+            swap in the update and restart.
+          * "ready" otherwise: show the "Restart to Update" button.
+          * "link": a newer release exists but this install can't take it
+            automatically (Flatpak, deb/rpm, macOS, unsigned release, a
+            failed check): show the Update Available link.
+        on_result(result), if given, is called on the GUI thread at the end
+        (the About dialog uses it to show the outcome of Check Now).
         """
-        import time
-        time.sleep(2)
+        if not manual:
+            import time
+            time.sleep(2)
+        result = None
         try:
-            has_update, local_info, remote_info = updater.check_for_update()
-            if not has_update:
-                return
+            def on_progress(downloaded, total):
+                if total > 0:
+                    wx.CallAfter(self._show_update_progress,
+                                 int(downloaded * 100 / total))
 
-            self._update_remote_version = remote_info
-
-            # Git installs: ask before pulling new code and restarting (No is
-            # the default); a declined or failed pull just shows the link.
-            if updater.is_git_install():
-                wx.CallAfter(self._ask_git_update, local_info, remote_info)
-                return
-
-            # Packaged builds: fetch release info and download the asset
-            release = updater.get_latest_release_full()
-            if not release:
-                wx.CallAfter(self.notify_update, local_info, remote_info)
-                return
-
-            asset_name, asset_url, asset_size = updater.get_platform_asset_url(release)
-            if not asset_url:
-                wx.CallAfter(self.notify_update, local_info, remote_info)
-                return
-
-            if not updater.can_auto_install():
-                wx.CallAfter(self.notify_update, local_info, remote_info)
-                return
-
-            wx.CallAfter(self._show_update_progress, 0,
-                         t("statusbar.update_downloading"))
-
-            expected = updater.fetch_expected_sha256(release, asset_name)
-            if not expected:
-                # No SHA256SUMS (release older than 26.12.4) or asset not
-                # listed: never install an unverified binary.
-                wx.CallAfter(self.notify_update, local_info, remote_info)
-                return
-
-            # Unpredictable name, created 0600 by mkstemp (no /tmp symlink or
-            # pre-planted file race).
-            fd, dest = tempfile.mkstemp(prefix="flintwave-flash-update-",
-                                        suffix="-" + asset_name)
-            os.close(fd)
-            try:
-                def on_progress(downloaded, total):
-                    if self._update_download_cancelled:
-                        return
-                    if total > 0:
-                        pct = int(downloaded * 100 / total)
-                    else:
-                        pct = 0
-                    wx.CallAfter(self._show_update_progress, pct)
-
-                updater.download_update(asset_url, dest,
-                                        progress_callback=on_progress)
-            except Exception:
-                self._discard(dest)
-                wx.CallAfter(self.notify_update, local_info, remote_info)
-                return
-
-            if not updater.verify_sha256(dest, expected):
-                self._discard(dest)
-                wx.CallAfter(self.notify_update, local_info, remote_info)
-                return
-
-            self._update_downloaded_path = dest
-
-            # Install the update (stage the binary)
-            success, msg = updater.install_update(dest)
-            if not success:
-                wx.CallAfter(self.notify_update, local_info, remote_info)
-                return
-
-            if not self._user_has_started_work():
-                wx.CallAfter(self._do_restart)
+            result = updater.check_and_prepare(manual=manual,
+                                               progress=on_progress)
+            self._update_remote_version = result.version
+            if result.status == "ready":
+                if manual:
+                    wx.CallAfter(self._show_restart_button)
+                else:
+                    # Decided on the GUI thread, at the last moment: the user
+                    # may have picked firmware or started a flash meanwhile.
+                    wx.CallAfter(self._auto_restart)
+            elif result.status == "link":
+                wx.CallAfter(self.notify_update, updater.get_local_version(),
+                             result.version)
             else:
-                wx.CallAfter(self._show_restart_button)
-
+                wx.CallAfter(self._hide_update_progress)
         except Exception:
-            # Background thread — never crash the app for an update failure
+            # Background thread: never crash the app for an update failure
             pass
+        if on_result is not None:
+            wx.CallAfter(on_result, result)
 
-    @staticmethod
-    def _discard(path):
+    def check_update_now(self, on_result=None):
+        """Start a manual check (About dialog's Check Now) on a daemon thread."""
+        threading.Thread(target=self.check_update,
+                         kwargs={"manual": True, "on_result": on_result},
+                         daemon=True).start()
+
+    def note_started(self):
+        """The window is up: tell the updater (rollback health check)."""
         try:
-            os.unlink(path)
-        except OSError:
+            updater.note_started()
+        except Exception:
             pass
 
-    def _ask_git_update(self, local_info, remote_info):
-        """GUI thread: Yes/No (No default) before git pull + restart."""
+    def _hide_update_progress(self):
         frame = self.frame
         if frame._closing:
             return
-        dlg = wx.MessageDialog(
-            frame, t("safety.git_update_body").format(
-                local=local_info, remote=remote_info),
-            t("safety.git_update_title"),
-            wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION)
-        ok = dlg.ShowModal() == wx.ID_YES
-        dlg.Destroy()
-        if not ok:
-            self.notify_update(local_info, remote_info)
-            return
-        self._show_update_checking()
-        threading.Thread(target=self._git_update_thread,
-                         args=(local_info, remote_info), daemon=True).start()
-
-    def _git_update_thread(self, local_info, remote_info):
         try:
-            success, _msg = updater.apply_update()
+            if frame.status_bar_panel.update_progress.IsShown():
+                frame.status_bar_panel.update_progress.Hide()
+                frame.status_bar_panel.Layout()
         except Exception:
-            success = False
-        if success and not self._user_has_started_work():
-            wx.CallAfter(self._do_restart)
-        elif success:
-            wx.CallAfter(self._show_restart_button)
-        else:
-            wx.CallAfter(self.notify_update, local_info, remote_info)
+            pass
 
     def _user_has_started_work(self):
         """True if the user has interacted with any workflow step."""
@@ -309,8 +248,15 @@ class DownloadController:
             # Best-effort UI update; don't block the restart path
             pass
 
+    def _auto_restart(self):
+        """Restart into a ready update unless the user has started work."""
+        if self._user_has_started_work():
+            self._show_restart_button()
+        else:
+            self._do_restart()
+
     def _do_restart(self):
-        """Install the staged update and restart the app."""
+        """Install the update and restart the app."""
         frame = self.frame
         if frame._closing:
             return
@@ -327,16 +273,36 @@ class DownloadController:
             # Cosmetic cleanup before restart; safe to ignore
             pass
         if updater.is_git_install():
-            updater.restart_app()
-        else:
-            updater.apply_staged_update()
+            # The fast-forward happens now, not during the check, and only
+            # if the checkout is still clean and on the default branch.
+            if updater.apply_git_update():
+                updater.restart_app()
+                return
+            self.notify_update(updater.get_local_version(),
+                               self._update_remote_version)
+            return
+        # Hide the window while the new version starts; if it fails to start
+        # the updater rolls back and this (old) version carries on.
+        try:
+            frame.Hide()
+        except Exception:
+            pass
+        if updater.apply_staged_update():
+            updater.exit_for_restart()
+            return
+        try:
+            frame.Show()
+        except Exception:
+            pass
+        self.notify_update(updater.get_local_version(),
+                           self._update_remote_version)
 
     def notify_update(self, local_info, remote_info):
         """An update is available — show the Update Available link in the status bar."""
         frame = self.frame
         if frame._closing or not frame:
             return
-        from gui_main import VERSION
+        from version import VERSION
         url = updater.get_releases_url()
         self._update_url = url
         try:

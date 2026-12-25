@@ -33,6 +33,7 @@ a = Analysis(
         ('translations/en.json', 'translations'),
     ],
     hiddenimports=[
+        'version',
         'flash_firmware',
         'firmware_download',
         'firmware_manifest',
@@ -40,6 +41,8 @@ a = Analysis(
         'i18n',
         'rarfile',
         'updater',
+        # Ed25519 check of the signed update manifest (updater.verify_minisign)
+        'cryptography.hazmat.primitives.asymmetric.ed25519',
         'gui_main',
         'gui_dialogs',
         'gui_themes',

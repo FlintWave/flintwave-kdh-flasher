@@ -4,7 +4,7 @@
     "language_label": "Español",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 88
+    "machine_translations_added": 100
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Flashea firmware .kdhx en radios BTECH, Baofeng, Radtel\ny otras radios con bootloader KDH, desde cualquier sistema operativo.",
@@ -316,10 +316,22 @@
   "safety.log_file_cleared": "Se quitó el archivo de firmware {file} porque cambió la radio seleccionada. Descargue o elija el firmware de la nueva radio.",
   "safety.close_while_flashing_title": "Flasheo en curso",
   "safety.close_while_flashing_body": "Se está escribiendo el firmware en la radio. Cerrar ahora lo detiene a medias y puede dejar la radio sin poder arrancar.\n\nEspere a que el registro indique que el flasheo terminó o falló y luego cierre la aplicación.",
-  "safety.git_update_title": "Actualización disponible",
-  "safety.git_update_body": "Hay una versión más reciente de la aplicación ({local} → {remote}). ¿Actualizar ahora? La aplicación ejecutará git pull y se reiniciará.\n\nElija No para conservar esta versión; el enlace de actualización sigue en la barra de estado.",
   "safety.scraped_newer": "Puede haber una versión más reciente en radtels.com: v{version}. El botón Descargar sigue usando la versión verificada (con hash fijado). Para probar la nueva, descárguela usted mismo desde {url} y elíjala con Examinar.",
   "safety.ports_busy_title": "Puertos serie en uso",
   "safety.ports_busy_body": "La aplicación todavía está comprobando las radios conectadas. Espere a que la columna Estado deje de mostrar «Sondeando…» y vuelva a intentarlo.",
-  "safety.variant_unresolved_body": "Esta radio existe en versiones de hardware que necesitan firmware distinto. Responda primero a la pregunta sobre la versión de hardware bajo el selector de radio, para que la aplicación pueda comprobar el archivo con su versión."
+  "safety.variant_unresolved_body": "Esta radio existe en versiones de hardware que necesitan firmware distinto. Responda primero a la pregunta sobre la versión de hardware bajo el selector de radio, para que la aplicación pueda comprobar el archivo con su versión.",
+  "dialog.about.auto_update": "Actualizar automáticamente (comprueba una vez al día)",
+  "dialog.about.check_now": "Buscar actualizaciones ahora",
+  "dialog.about.update_checking": "Buscando actualizaciones…",
+  "dialog.about.update_current": "Tiene la versión más reciente.",
+  "dialog.about.update_ready": "La versión {version} está lista. Haga clic en «Reiniciar para actualizar» en la barra de estado para instalarla.",
+  "dialog.about.update_link": "La versión {version} está disponible, pero no se puede instalar automáticamente en este sistema. Use el enlace «Actualización disponible» de la barra de estado.",
+  "dialog.about.update_failed": "No se pudieron buscar actualizaciones. Inténtelo más tarde.",
+  "dialog.about.update_busy": "Ya hay una búsqueda de actualizaciones en curso.",
+  "statusbar.update_checking": "Buscando actualizaciones…",
+  "statusbar.update_downloading": "Descargando actualización…",
+  "statusbar.update_downloading_pct": "Actualizando… {pct}%",
+  "statusbar.restart_to_update": "Reiniciar para actualizar",
+  "statusbar.restart_tooltip": "La versión {version} está lista para instalarse. Haga clic para reiniciar ahora.",
+  "statusbar.update_busy_warning": "Hay una operación en curso. La actualización se instalará cuando reinicie la aplicación."
 }

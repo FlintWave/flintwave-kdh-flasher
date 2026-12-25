@@ -1,5 +1,18 @@
 # Changelog
 
+## v26.12.5 — 2026-12-24
+
+### Updates
+
+- **Updates are verified before they install.** Each release now carries `update-manifest.json` (size and SHA-256 of every file, the tag and its commit) signed with the project's Ed25519 release key in minisign format, plus `SHA256SUMS`. The app installs an update only if the signature checks out with a key built into the app and the downloaded file matches the manifest; otherwise it shows the Update Available link. Releases without a manifest (all earlier ones) get the link too.
+- **No more downgrades.** Only a version strictly newer than the running one (and not older than the newest one this computer has seen) installs; drafts and prereleases are ignored.
+- **At most one check a day**, plus **Check for updates now** and an **Update automatically** switch in the About dialog. The check sends a plain HTTPS request with a generic User-Agent and nothing that identifies you.
+- **AppImage and portable .exe:** downloads go to a private temporary folder, the old binary is kept as `<name>.old` until the new one has started, and if the new version does not start the old one is put back and that release is not retried. The new version starts as a fresh PyInstaller app (it used to be able to reuse the old process's unpacked files, which disappear when the old process exits). The AppImage update now replaces the `.AppImage` file itself (it used to try to write into the read-only mount and fail), and only if it is ours; deb and rpm installs get the link even when started from another AppImage.
+- **Git checkouts** move only to the signed release's commit, at restart, never to unreleased commits on the branch, and are left alone if they have local changes or are on another branch.
+- **No credentials sent:** update requests ignore `~/.netrc`.
+- Release workflow: separate signing job in a protected `release` environment, the signed manifest is checked with the app's own code before anything is published, all actions pinned by commit SHA. The tag must match `version.py` (now the only place the version is written), be close to the build date and be on master. Build inputs are pinned: Python packages by a hashed lock file, appimagetool and its runtime and UnRAR for Windows by SHA-256. New dependency: `cryptography` (bundled in the binaries; `pip install cryptography` or `python3-cryptography` for git installs, which otherwise get the link).
+- New translation keys in all eight catalogs, and the status-bar update strings are now translated too (machine-translated, unreviewed).
+
 ## v26.12.4 — 2026-12-24
 
 ### Flash safety

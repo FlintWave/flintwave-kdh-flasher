@@ -18,11 +18,11 @@ if %errorlevel% neq 0 (
 )
 
 echo Installing dependencies...
-py -m pip install --quiet pyserial wxPython requests
+py -m pip install --quiet pyserial wxPython requests cryptography
 if %errorlevel% neq 0 (
     echo.
     echo Trying with --user flag...
-    py -m pip install --user pyserial wxPython requests
+    py -m pip install --user pyserial wxPython requests cryptography
 )
 
 :: Clone or update. The local install directory is named flintwave-flash;

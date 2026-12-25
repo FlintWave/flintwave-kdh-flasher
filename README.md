@@ -57,7 +57,7 @@ This installs dependencies, clones the repo, adds a desktop launcher, and sets u
 #### Linux (manual)
 
 ```bash
-sudo apt install python3-wxgtk4.0 python3-serial python3-requests python3-rarfile unrar git
+sudo apt install python3-wxgtk4.0 python3-serial python3-requests python3-rarfile python3-cryptography unrar git
 git clone https://github.com/FlintWave/flintwave-kdh-flasher.git
 cd flintwave-kdh-flasher
 python3 flash_firmware_gui.py
@@ -73,7 +73,7 @@ Arch and SteamOS use `uucp` instead of `dialout`. On image-based Fedora (Bazzite
 
 ```bash
 brew install python wxpython unrar
-pip3 install pyserial requests rarfile
+pip3 install pyserial requests rarfile cryptography
 git clone https://github.com/FlintWave/flintwave-kdh-flasher.git
 cd flintwave-kdh-flasher
 python3 flash_firmware_gui.py
@@ -84,7 +84,7 @@ python3 flash_firmware_gui.py
 1. Install [Python 3.10+](https://python.org) — **check "Add Python to PATH" during install**
 2. Open Command Prompt and run:
 ```
-py -m pip install pyserial wxPython requests rarfile
+py -m pip install pyserial wxPython requests rarfile cryptography
 ```
 3. Download and extract the [ZIP](https://github.com/FlintWave/flintwave-kdh-flasher/archive/refs/heads/master.zip)
 4. Run:
@@ -124,7 +124,7 @@ Radio definitions live in `radios.json`. Firmware URLs are also tracked in `firm
 - **Serial diagnostics** — test cable and radio communication
 - **Catppuccin themes** — Mocha (dark) and Latte (light), with a one-click ☀ / ☾ toggle in the status bar; the initial theme follows the OS color scheme
 - **Adjustable font sizes** for accessibility (9 / 11 / 12 / 14 / 16 pt)
-- **Update notifications** — background check on launch surfaces an "Update Available" link in the status bar when a newer release ships; clicking it opens the releases page (no in-app auto-apply)
+- **Verified automatic updates:** at most one check a day (off switch and Check Now in About). The AppImage, the portable Windows .exe and git checkouts install a newer release themselves, but only after its signed manifest (Ed25519, minisign format) and the file's size and SHA-256 check out; everything else gets an "Update Available" link to the releases page. Every release also carries `SHA256SUMS` and `update-manifest.json.minisig` for checking downloads by hand
 - **Test report submission** after flashing
 - Cross-platform: Linux, macOS, Windows
 

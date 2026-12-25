@@ -10,8 +10,9 @@ verifies them, and drives the serial flash protocol, with a multilingual UI
 
 ## Tech stack
 
-- Python 3.12, wxPython 4.2 (GUI), pyserial (radio I/O), requests (downloads)
-- No package manager manifest — stdlib + the four deps above; PyInstaller builds
+- Python 3.12, wxPython 4.2 (GUI), pyserial (radio I/O), requests (downloads),
+  cryptography (Ed25519 check of signed app updates)
+- No package manager manifest: stdlib + the deps above; PyInstaller builds
 - Tests: single `tests.py`, stdlib `unittest` (~160 tests). GUI tests skip
   headless and run in CI. `mock_bootloader.py` emulates a strict KDH/BTF radio
   for end-to-end protocol tests without hardware.

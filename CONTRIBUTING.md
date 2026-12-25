@@ -54,7 +54,8 @@ There is no formatter or linter gate for Python; match the surrounding code.
 - **Style:** PEP 8, 4-space indents, double-quoted strings, `snake_case`.
   Comments explain *why* (a hardware quirk, a platform workaround), not what.
 - **Dependencies:** standard library plus `pyserial`, `requests`,
-  `rarfile`, and `wxPython` only. Please open an issue before adding another.
+  `rarfile`, `wxPython`, and `cryptography` (only for checking the signature
+  of app updates) only. Please open an issue before adding another.
 - **Keep logic out of the wx frame.** Protocol code lives in the drivers
   (`flash_firmware.py`, `flash_btf.py`); GUI behaviour lives in the focused
   `gui_*.py` modules as pure functions or controllers that can be tested
@@ -66,9 +67,14 @@ There is no formatter or linter gate for Python; match the surrounding code.
 - **Firmware safety is not negotiable:** downloads stay HTTPS-only, on the
   domain allowlist, and SHA-256 pinned; the flasher never guesses between
   multiple firmware files.
-- **Versions** are `YY.MM.N`; maintainers bump them and write the
-  `CHANGELOG.md` section at release time. Workflow changes must pass
-  `actionlint`.
+- **Versions** are `YY.MM.N`; maintainers bump `VERSION` in `version.py`
+  (the only place it is written) and write the `CHANGELOG.md` section at
+  release time. The release workflow refuses a tag that is not `v` + that
+  value. Workflow changes must pass `actionlint`.
+- **Build dependencies** for the release binaries are locked with hashes in
+  `packaging/requirements-build.txt`. To change one, edit
+  `packaging/requirements-build.in` and regenerate the lock with the command
+  at the top of that file.
 
 ## Translations
 
