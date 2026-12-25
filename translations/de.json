@@ -4,7 +4,7 @@
     "language_label": "Deutsch",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 99
+    "machine_translations_added": 102
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Flashen Sie .kdhx-Firmware auf BTECH-, Baofeng-, Radtel-\nund andere Funkgeräte mit KDH-Bootloader, von jedem Betriebssystem aus.",
@@ -333,5 +333,8 @@
   "statusbar.update_downloading_pct": "Aktualisierung… {pct}%",
   "statusbar.restart_to_update": "Neustart zum Aktualisieren",
   "statusbar.restart_tooltip": "Version {version} ist installationsbereit. Klicken Sie, um jetzt neu zu starten.",
-  "statusbar.update_busy_warning": "Ein Vorgang läuft gerade. Das Update wird installiert, wenn Sie die App neu starten."
+  "statusbar.update_busy_warning": "Ein Vorgang läuft gerade. Das Update wird installiert, wenn Sie die App neu starten.",
+  "safety.no_radio_title": "Kein Funkgerät ausgewählt",
+  "safety.no_radio_body": "Wählen Sie vor dem Flashen Ihr Funkgerät in der Funkgeräteauswahl, damit die App die Firmware-Datei damit abgleichen kann.\n\nWenn Ihr Funkgerät nicht aufgeführt ist, wählen Sie „Other KDH Radio“.",
+  "safety.download_no_pin": "Für die Firmware des {radio} ist keine geprüfte SHA-256-Prüfsumme bekannt, daher wurde der Download nicht gestartet. Versuchen Sie es erneut, wenn Sie online sind, oder laden Sie die Firmware selbst von {url} herunter und wählen Sie sie mit Durchsuchen aus."
 }

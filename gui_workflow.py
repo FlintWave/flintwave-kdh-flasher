@@ -108,6 +108,25 @@ def check_firmware_file(path, radio):
     return FILE_OK
 
 
+# Reasons flash_selection_problem can return (i18n keys under safety.*).
+SELECTION_NO_RADIO = "safety.no_radio_body"
+SELECTION_VARIANT_UNRESOLVED = "safety.variant_unresolved_body"
+
+
+def flash_selection_problem(radio, variant_unresolved):
+    """Why Flash must refuse the current radio selection, or None.
+
+    A flash needs a resolved radio: without one there is nothing to check the
+    file against and the KDH driver would run by default. "Other KDH Radio"
+    (id ``generic``) is the explicit choice for a radio that is not listed.
+    """
+    if radio:
+        return None
+    if variant_unresolved:
+        return SELECTION_VARIANT_UNRESOLVED
+    return SELECTION_NO_RADIO
+
+
 def should_veto_close(busy, busy_state, can_veto):
     """True when a window close must be refused: a flash is writing to a radio
     and the close event can be vetoed (a forced close, e.g. logout, cannot)."""

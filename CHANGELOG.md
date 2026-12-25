@@ -13,6 +13,14 @@
 - Release workflow: separate signing job in a protected `release` environment, the signed manifest is checked with the app's own code before anything is published, all actions pinned by commit SHA. The tag must match `version.py` (now the only place the version is written), be close to the build date and be on master. Build inputs are pinned: Python packages by a hashed lock file, appimagetool and its runtime and UnRAR for Windows by SHA-256. New dependency: `cryptography` (bundled in the binaries; `pip install cryptography` or `python3-cryptography` for git installs, which otherwise get the link).
 - New translation keys in all eight catalogs, and the status-bar update strings are now translated too (machine-translated, unreviewed).
 
+### Flash safety
+
+- **Flash needs a radio.** With no radio selected, Flash used to run the KDH flasher on a browsed file without checking it. It now asks you to choose your radio first; pick "Other KDH Radio" for one that is not listed.
+- **Firmware downloads always have a checked SHA-256.** The app now carries its own copy of the firmware manifest and uses it when the online one cannot be fetched and none is cached (for example a first launch offline). A download with no known SHA-256 is refused with a message instead of running unverified.
+- **No more stuck "busy" after an early flash error.** An error while a flash was starting up could leave the serial port reserved and the buttons disabled until restart.
+- **KDH radios: the Log now says when a firmware chunk is resent after a timeout.** The retry itself is unchanged.
+- Three new translation keys in all eight catalogs (machine-translated, unreviewed).
+
 ## v26.12.4 — 2026-12-24
 
 ### Flash safety

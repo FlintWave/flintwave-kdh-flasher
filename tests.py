@@ -3261,7 +3261,8 @@ class TestDownloadController(unittest.TestCase):
         try:
             self.gd.dl = types.SimpleNamespace(download_and_extract=fake_extract)
             self.gd.wx = self._FakeCallAfterWx
-            dc.download_thread(radio, url="https://example.com/fw.zip")
+            dc.download_thread(radio, url="https://example.com/fw.zip",
+                               expected_sha256="0" * 64)
         finally:
             self.gd.dl = saved_dl
             self.gd.wx = saved_wx
@@ -3318,7 +3319,8 @@ class TestDownloadController(unittest.TestCase):
         try:
             self.gd.dl = types.SimpleNamespace(download_and_extract=boom)
             self.gd.wx = self._FakeCallAfterWx
-            dc.download_thread(radio, url="https://example.com/fw.zip")
+            dc.download_thread(radio, url="https://example.com/fw.zip",
+                               expected_sha256="0" * 64)
         finally:
             self.gd.dl = saved_dl
             self.gd.wx = saved_wx
@@ -6025,6 +6027,152 @@ sys.exit(2)
         r = self._run(os.path.join(self.tmp, "st", "k"))
         self.assertNotEqual(r.returncode, 0)
         self.assertIn(".stfolder", r.stderr)
+
+
+# ---------------------------------------------------------------------------
+# Remaining flash safety gaps (openspec/changes/flash-safety-gaps)
+# ---------------------------------------------------------------------------
+
+class TestFlashSafetyGaps(unittest.TestCase):
+
+    def _patch(self, mod, **kw):
+        saved = {k: getattr(mod, k) for k in kw}
+        for k, v in kw.items():
+            setattr(mod, k, v)
+        self.addCleanup(lambda: [setattr(mod, k, v) for k, v in saved.items()])
+
+    def _gui_flash(self):
+        try:
+            import gui_flash
+        except ImportError:
+            self.skipTest("gui_flash not importable (needs wx)")
+        return gui_flash
+
+    # 1. A radio must be selected before Flash.
+    def test_selection_problem(self):
+        import gui_workflow as gw
+        self.assertEqual(gw.flash_selection_problem(None, False),
+                         "safety.no_radio_body")
+        self.assertEqual(gw.flash_selection_problem(None, True),
+                         "safety.variant_unresolved_body")
+        self.assertIsNone(gw.flash_selection_problem({"id": "generic"}, False))
+
+    def test_flash_without_radio_refuses(self):
+        gf = self._gui_flash()
+        shown = []
+        f = types.SimpleNamespace(
+            _busy=False,
+            file_path=types.SimpleNamespace(GetValue=lambda: "/tmp/fw.kdhx"),
+            _selected_handset_indices=lambda: [0],
+            _get_selected_radio=lambda: None,
+            _selected_row=lambda: None)
+        ctrl = gf.FlashController(f)
+        ctrl.make_job = lambda *a, **k: self.fail("flash must not start")
+        ctrl.acquire_ports = lambda: self.fail("flash must not start")
+        self._patch(gf.wx, MessageBox=lambda *a, **k: shown.append(a[0]))
+        ctrl.on_flash(None)
+        self.assertEqual(len(shown), 1)
+        self.assertIn("Other KDH Radio", shown[0])
+        self.assertFalse(f._busy)
+
+    # 2. Downloads always have a pin; the app ships the manifest.
+    def test_bundled_manifest_pins_every_direct_download(self):
+        import firmware_manifest as fm
+        bundled = fm.load_bundled_manifest()
+        self.assertTrue(bundled)
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "radios.json")) as fh:
+            radios = json.load(fh)["radios"]
+        for r in radios:
+            if r.get("firmware_url"):
+                self.assertRegex(bundled[r["id"]]["firmware_sha256"],
+                                 r"^[0-9a-f]{64}$", r["id"])
+        self.assertIsNone(fm.load_bundled_manifest("/nonexistent/x.json"))
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "build.spec")) as fh:
+            self.assertIn("('firmware_manifest.json', '.')", fh.read())
+
+    def test_fetch_falls_back_to_bundled_offline_without_cache(self):
+        import firmware_manifest as fm
+
+        def offline(*a, **k):
+            raise OSError("offline")
+        self._patch(fm, _load_state=lambda: {},
+                    requests=types.SimpleNamespace(get=offline))
+        self.assertEqual(fm.fetch_manifest(), fm.load_bundled_manifest())
+        # A cached copy still wins over the bundled one.
+        self._patch(fm, _load_state=lambda: {"manifest_cache": {
+            "data": {"x": {}}, "last_fetched": 1}})
+        self.assertEqual(fm.fetch_manifest(), {"x": {}})
+
+    def test_download_without_pin_is_refused(self):
+        import gui_download
+        logs, calls = [], []
+        f = types.SimpleNamespace(
+            _busy=True, _terminal_state=None, log_msg=logs.append,
+            set_progress=lambda p: None, set_buttons=lambda e: None)
+        ctrl = gui_download.DownloadController(f)
+        ctrl.manifest = {}          # fetched, but without this radio
+        self._patch(gui_download.dl, download_and_extract=lambda *a, **k:
+                    calls.append(a))
+        ctrl.download_thread({"id": "rt-470", "name": "RT-470",
+                              "firmware_page": "https://example/page"},
+                             "https://cdn.shopify.com/x.rar", None)
+        self.assertEqual(calls, [])
+        self.assertEqual(f._terminal_state, "failed")
+        self.assertFalse(f._busy)
+        self.assertIn("https://example/page", logs[0])
+
+    # 3. flash_thread never leaves the guard held.
+    def test_flash_thread_early_failure_releases_guard(self):
+        gf = self._gui_flash()
+        import gui_handset
+        f = types.SimpleNamespace(_busy=True, _terminal_state=None,
+                                  port_guard=gui_handset.PortGuard())
+        f.port_guard.try_acquire("operation")
+        ctrl = gf.FlashController(f)
+        ctrl.log_msg = lambda m: None
+        ctrl.set_buttons = lambda e: None
+        job = gf.FlashJob({"id": "x", "name": "X"}, None, "/tmp/x.kdhx",
+                          (), None)          # no port: IndexError up front
+        ctrl.flash_thread(job)
+        self.assertFalse(f.port_guard.busy())
+        self.assertFalse(f._busy)
+        self.assertEqual(f._terminal_state, "failed")
+
+    # 4. A chunk resent after a timeout is logged; behaviour unchanged.
+    def test_chunk_timeout_resend_logged(self):
+        import contextlib, io
+        import flash_firmware as fw
+        replies = [None, (fw.CMD_UPDATE, fw.ACK, b"")]
+        writes = []
+        ser = types.SimpleNamespace(reset_input_buffer=lambda: None,
+                                    write=writes.append, flush=lambda: None)
+        self._patch(fw, read_response_polling=lambda s, timeout_s: replies.pop(0))
+        self._patch(fw, time=types.SimpleNamespace(sleep=lambda s: None))
+        logs = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            fw.send_command(ser, fw.CMD_UPDATE, 7, b"x" * 1024,
+                            log=logs.append, chunk_index=263)
+        self.assertEqual(len(writes), 2)            # resent, as before
+        self.assertEqual(writes[0], writes[1])
+        self.assertEqual(len(logs), 1)
+        self.assertIn("Chunk 263 resent after a timeout", logs[0])
+
+    def test_new_strings_in_all_catalogs(self):
+        import re
+        base = os.path.dirname(os.path.abspath(__file__))
+        cats = {}
+        for code in ["en", "zh-CN", "fr", "de", "it", "es", "ar", "ru"]:
+            with open(os.path.join(base, "translations", code + ".json"),
+                      encoding="utf-8") as fh:
+                cats[code] = json.load(fh)
+        for k in ("safety.no_radio_title", "safety.no_radio_body",
+                  "safety.download_no_pin"):
+            for code, cat in cats.items():
+                self.assertIn(k, cat, (code, k))
+                self.assertEqual(sorted(re.findall(r"\{\w+\}", cats["en"][k])),
+                                 sorted(re.findall(r"\{\w+\}", cat[k])), (code, k))
 
 
 if __name__ == "__main__":

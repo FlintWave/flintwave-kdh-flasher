@@ -484,6 +484,15 @@ class DownloadController:
                 if info:
                     url = info.get("firmware_url") or url
                     expected_sha256 = info.get("firmware_sha256") or expected_sha256
+            if not expected_sha256:
+                # Every Download button URL comes from the manifest (fetched,
+                # cached or bundled), which pins its SHA-256. No pin means
+                # something is wrong: never download unverified firmware.
+                frame.log_msg(t("safety.download_no_pin").format(
+                    radio=radio['name'],
+                    url=radio.get("firmware_page") or url or ""))
+                frame._terminal_state = "failed"
+                return
             frame.log_msg(t("log.downloading_for").format(radio=radio['name']))
             frame.log_msg(t("log.url").format(url=url or radio.get('firmware_url', 'N/A')))
             frame.log_msg("")

@@ -25,6 +25,9 @@ a = Analysis(
     binaries=bundled_binaries,
     datas=[
         ('radios.json', '.'),
+        # Fallback hash pins for downloads when no manifest can be fetched
+        # or is cached (first launch offline); see firmware_manifest.py.
+        ('firmware_manifest.json', '.'),
         ('icon_128.png', '.'),
         ('USAGE.md', '.'),
         ('LICENSE', '.'),

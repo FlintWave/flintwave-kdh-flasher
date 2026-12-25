@@ -5,7 +5,7 @@
     "reviewed": false,
     "source": "machine",
     "direction": "rtl",
-    "machine_translations_added": 99
+    "machine_translations_added": 102
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "برمجة ملفات .kdhx على أجهزة BTECH وBaofeng وRadtel\nوغيرها من أجهزة الراديو ذات بوت-لودر KDH، من أي نظام تشغيل.",
@@ -334,5 +334,8 @@
   "statusbar.update_downloading_pct": "جارٍ التحديث… {pct}%",
   "statusbar.restart_to_update": "إعادة التشغيل للتحديث",
   "statusbar.restart_tooltip": "الإصدار {version} جاهز للتثبيت. انقر لإعادة التشغيل الآن.",
-  "statusbar.update_busy_warning": "هناك عملية قيد التنفيذ. سيُثبَّت التحديث عند إعادة تشغيل التطبيق."
+  "statusbar.update_busy_warning": "هناك عملية قيد التنفيذ. سيُثبَّت التحديث عند إعادة تشغيل التطبيق.",
+  "safety.no_radio_title": "لم يتم اختيار جهاز لاسلكي",
+  "safety.no_radio_body": "اختر جهازك اللاسلكي من قائمة الأجهزة قبل التفليش، حتى يتمكن التطبيق من مطابقة ملف البرنامج الثابت معه.\n\nإذا لم يكن جهازك مدرجًا، فاختر \"Other KDH Radio\".",
+  "safety.download_no_pin": "لا يُعرف SHA-256 موثَّق للبرنامج الثابت الخاص بـ {radio}، لذلك لم يبدأ التنزيل. أعد المحاولة عند الاتصال بالإنترنت، أو نزّل البرنامج الثابت بنفسك من {url} واختره باستخدام زر الاستعراض."
 }

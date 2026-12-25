@@ -4,7 +4,7 @@
     "language_label": "Italiano",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 99
+    "machine_translations_added": 102
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Esegui il flashing di firmware .kdhx su radio BTECH, Baofeng, Radtel\ne altre radio con bootloader KDH, da qualsiasi sistema operativo.",
@@ -333,5 +333,8 @@
   "statusbar.update_downloading_pct": "Aggiornamento… {pct}%",
   "statusbar.restart_to_update": "Riavvia per aggiornare",
   "statusbar.restart_tooltip": "La versione {version} è pronta per l'installazione. Fai clic per riavviare ora.",
-  "statusbar.update_busy_warning": "È in corso un'operazione. L'aggiornamento verrà installato al riavvio dell'app."
+  "statusbar.update_busy_warning": "È in corso un'operazione. L'aggiornamento verrà installato al riavvio dell'app.",
+  "safety.no_radio_title": "Nessuna radio selezionata",
+  "safety.no_radio_body": "Scegli la tua radio nel selettore prima di eseguire il flash, così l'app può verificare il file del firmware.\n\nSe la tua radio non è nell'elenco, scegli \"Other KDH Radio\".",
+  "safety.download_no_pin": "Non è noto alcun SHA-256 verificato per il firmware della {radio}, quindi il download non è stato avviato. Riprova quando sei online, oppure scarica tu stesso il firmware da {url} e sceglilo con Sfoglia."
 }

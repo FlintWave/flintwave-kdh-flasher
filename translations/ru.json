@@ -4,7 +4,7 @@
     "language_label": "Русский",
     "reviewed": false,
     "source": "machine",
-    "machine_translations_added": 99
+    "machine_translations_added": 102
   },
   "app.title": "FlintWave Flash",
   "app.about_blurb": "Прошивайте файлы .kdhx на радиостанции BTECH, Baofeng, Radtel\nи другие с загрузчиком KDH из любой ОС.",
@@ -333,5 +333,8 @@
   "statusbar.update_downloading_pct": "Обновление… {pct}%",
   "statusbar.restart_to_update": "Перезапустить для обновления",
   "statusbar.restart_tooltip": "Версия {version} готова к установке. Нажмите, чтобы перезапустить сейчас.",
-  "statusbar.update_busy_warning": "Выполняется операция. Обновление будет установлено при перезапуске приложения."
+  "statusbar.update_busy_warning": "Выполняется операция. Обновление будет установлено при перезапуске приложения.",
+  "safety.no_radio_title": "Рация не выбрана",
+  "safety.no_radio_body": "Перед прошивкой выберите рацию в списке, чтобы приложение могло проверить файл прошивки.\n\nЕсли вашей рации нет в списке, выберите «Other KDH Radio».",
+  "safety.download_no_pin": "Для прошивки {radio} не известна проверенная сумма SHA-256, поэтому загрузка не начата. Повторите попытку при подключении к интернету или скачайте прошивку сами с {url} и выберите её кнопкой «Обзор»."
 }

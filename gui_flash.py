@@ -65,7 +65,9 @@ from gui_dialogs import (
     show_test_report_dialog, show_version_entry_dialog,
     show_version_decision_dialog,
 )
-from gui_workflow import check_firmware_file
+from gui_workflow import (
+    check_firmware_file, flash_selection_problem, SELECTION_VARIANT_UNRESOLVED,
+)
 from gui_handset import (
     STATUS_FLASHING, STATUS_DONE, STATUS_FAILED, STATUS_SKIPPED,
 )
@@ -307,22 +309,21 @@ class FlashController:
             return
 
         radio = frame._get_selected_radio()
-        if radio is None and unresolved_variant(frame):
-            # A variant family is picked but the hardware question is not
-            # answered: there is no radio to check the file against, and the
-            # variants take different firmware. Refuse instead of guessing.
-            wx.MessageBox(t("safety.variant_unresolved_body"),
-                          t("safety.file_mismatch_title"),
+        # No radio, or a variant family whose hardware question is not
+        # answered: there is no radio to check the file against (and the
+        # variants take different firmware). Refuse instead of guessing;
+        # "Other KDH Radio" is the explicit choice for an unlisted radio.
+        problem = flash_selection_problem(radio, unresolved_variant(frame))
+        if problem:
+            wx.MessageBox(t(problem),
+                          t("safety.file_mismatch_title")
+                          if problem == SELECTION_VARIANT_UNRESOLVED
+                          else t("safety.no_radio_title"),
                           wx.OK | wx.ICON_WARNING)
             return
-        if radio:
-            keys = radio.get("bootloader_keys", t("fallback.bootloader_keys"))
-            radio_name = radio.get("name", t("fallback.radio_name"))
-            tested = radio.get("tested", False)
-        else:
-            keys = t("fallback.bootloader_keys")
-            radio_name = t("fallback.radio_name")
-            tested = False
+        keys = radio.get("bootloader_keys", t("fallback.bootloader_keys"))
+        radio_name = radio.get("name", t("fallback.radio_name"))
+        tested = radio.get("tested", False)
 
         # File/radio match: a file fetched or picked for another radio (or
         # variant) must not reach the port without an explicit override.
@@ -514,33 +515,59 @@ class FlashController:
         ev.wait()
         return choice["continue"]
 
+    def _end_worker_early(self, error):
+        """A worker failed before its guarded region: log it and give back the
+        port guard and the busy flag, so the app is never left stuck busy."""
+        frame = self.frame
+        try:
+            self.log_msg(t("log.error_prefix").format(message=error))
+        finally:
+            frame._terminal_state = "failed"
+            frame._busy = False
+            self.release_ports()
+            self.set_buttons(True)
+
     def flash_thread(self, job):
         frame = self.frame
-        radio = job.radio
-        firmware_path = job.firmware_path
-        handset_idx, port, _cable = job.ports[0]
-        radio_name = radio["name"] if radio else t("fallback.radio_unknown")
+        # Everything before the main try is inside this guard: an exception
+        # here (an empty port list, a malformed job) must still release the
+        # port guard and clear _busy.
+        try:
+            radio = job.radio
+            firmware_path = job.firmware_path
+            handset_idx, port, _cable = job.ports[0]
+            is_btf = (radio or {}).get("protocol") == "btf"
+        except Exception as e:
+            self._end_worker_early(e)
+            return
 
         # BTF (RT-950 Pro) uses a different on-the-wire protocol than KDH;
         # delegate to the BTF-specific path. The KDH inline flow below stays
         # unchanged so existing translations and behavior are preserved.
-        if (radio or {}).get("protocol") == "btf":
+        if is_btf:
             # Workers don't return values; call-then-return keeps the exits
             # uniform instead of propagating the BTF worker's None.
             self.flash_thread_btf(port, firmware_path, handset_idx, radio)
             return
 
-        # Derive once, up front, so both the success and failure paths pass the
-        # same identity to record_flash and to the test-report nag suppression.
-        radio_id = radio["id"] if radio else None
-        file_version = fv.extract_version_from_filename(
-            os.path.basename(firmware_path))
-
-        if handset_idx is not None:
-            wx.CallAfter(frame._set_handset_status, handset_idx, STATUS_FLASHING)
-            wx.CallAfter(frame._set_handset_progress, handset_idx, "0%")
-
+        # Set inside the try (so a failure there is handled); defaults for
+        # the failure path.
+        radio_name = t("fallback.radio_unknown")
+        radio_id = None
+        file_version = None
         try:
+            radio_name = radio["name"] if radio else radio_name
+            # Derive once, up front, so both the success and failure paths
+            # pass the same identity to record_flash and to the test-report
+            # nag suppression.
+            radio_id = radio["id"] if radio else None
+            file_version = fv.extract_version_from_filename(
+                os.path.basename(firmware_path))
+
+            if handset_idx is not None:
+                wx.CallAfter(frame._set_handset_status, handset_idx, STATUS_FLASHING)
+                wx.CallAfter(frame._set_handset_progress, handset_idx, "0%")
+
             # `os` is the module-level import (line above uses os.path.basename
             # before this try); a function-local `import os` here would make os
             # a local for the whole function and raise UnboundLocalError on that
@@ -639,18 +666,24 @@ class FlashController:
         # per-handset status, log messages, post-flash version recording, test
         # report offer) but delegates the on-the-wire work to fw_btf.
         frame = self.frame
-        radio_name = radio["name"] if radio else t("fallback.radio_unknown")
-        # Derive once, up front, so both the success and failure paths pass the
-        # same identity to record_flash and to the test-report nag suppression.
-        radio_id = radio["id"] if radio else None
-        file_version = fv.extract_version_from_filename(
-            os.path.basename(firmware_path))
-        if handset_idx is not None:
-            wx.CallAfter(frame._set_handset_status, handset_idx, STATUS_FLASHING)
-            wx.CallAfter(frame._set_handset_progress, handset_idx, "0%")
-
+        # Set inside the try (so a failure there still releases the port
+        # guard); defaults for the failure path.
+        radio_name = t("fallback.radio_unknown")
+        radio_id = None
+        file_version = None
         sha256 = ""
         try:
+            radio_name = radio["name"] if radio else radio_name
+            # Derive once, up front, so both the success and failure paths
+            # pass the same identity to record_flash and to the test-report
+            # nag suppression.
+            radio_id = radio["id"] if radio else None
+            file_version = fv.extract_version_from_filename(
+                os.path.basename(firmware_path))
+            if handset_idx is not None:
+                wx.CallAfter(frame._set_handset_status, handset_idx, STATUS_FLASHING)
+                wx.CallAfter(frame._set_handset_progress, handset_idx, "0%")
+
             # Use the module-level `os` (see flash_thread): a function-local
             # `import os` would UnboundLocalError on the os.path.basename call
             # above.
